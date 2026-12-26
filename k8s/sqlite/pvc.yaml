@@ -1,0 +1,12 @@
+# Use a storage class backed by local or block storage. SQLite's write-ahead
+# log doesn't work over network filesystems such as NFS.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: subnode-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
