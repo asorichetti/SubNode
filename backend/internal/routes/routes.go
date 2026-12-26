@@ -1,7 +1,7 @@
 package routes
 
 import (
-	"strings"
+	"fmt"
 	"time"
 
 	"github.com/asorichetti/subnode/backend/internal/handlers"
@@ -12,15 +12,21 @@ import (
 
 // Setup configures all routes for the application.
 // The gin mode is set by the caller (see cmd/server/main.go).
-func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *handlers.AuthHandler, corsOrigins string, rateLimitEnabled bool, rateLimitRequests int, rateLimitWindow time.Duration) *gin.Engine {
+func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *handlers.AuthHandler, trustedProxies, corsOrigins []string, rateLimitEnabled bool, rateLimitRequests int, rateLimitWindow time.Duration) (*gin.Engine, error) {
 	r := gin.New()
+
+	// Gin trusts every peer by default, which lets clients choose the IP they
+	// are rate limited by.
+	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
+	if err := r.SetTrustedProxies(trustedProxies); err != nil {
+		return nil, fmt.Errorf("trusted proxies: %w", err)
+	}
 
 	// Add middleware
 	r.Use(gin.Recovery())
 	r.Use(middleware.RequestID())
-	if corsOrigins != "" {
-		origins := strings.Split(corsOrigins, ",")
-		r.Use(middleware.CORS(origins))
+	if len(corsOrigins) > 0 {
+		r.Use(middleware.CORS(corsOrigins))
 	}
 
 	// Initialize rate limiter
@@ -96,5 +102,5 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 	r.GET("/health", healthHandler.Health)
 	r.GET("/ready", healthHandler.Ready)
 
-	return r
+	return r, nil
 }

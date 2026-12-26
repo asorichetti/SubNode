@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/asorichetti/subnode/backend/internal/models"
@@ -17,21 +18,21 @@ type PostHandler struct {
 type CreatePostRequest struct {
 	Title string   `json:"title" binding:"required,min=1,max=300"`
 	Body  string   `json:"body" binding:"omitempty"`
-	URL   *string  `json:"url" binding:"omitempty"`
+	URL   *string  `json:"url" binding:"omitempty,max=500"`
 	Tags  []string `json:"tags"`
 }
 
 type PostResponse struct {
-	ID        uuid.UUID    `json:"id"`
-	NodeID    uuid.UUID    `json:"node_id"`
-	AuthorID  uuid.UUID    `json:"author_id"`
-	Title     string       `json:"title"`
-	Body      string       `json:"body"`
-	URL       *string      `json:"url,omitempty"`
-	VoteCount int          `json:"vote_count"`
-	Author    UserResponse `json:"author"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	ID        uuid.UUID      `json:"id"`
+	NodeID    uuid.UUID      `json:"node_id"`
+	AuthorID  uuid.UUID      `json:"author_id"`
+	Title     string         `json:"title"`
+	Body      string         `json:"body"`
+	URL       *string        `json:"url,omitempty"`
+	VoteCount int            `json:"vote_count"`
+	Author    AuthorResponse `json:"author"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 }
 
 type VoteRequest struct {
@@ -57,6 +58,15 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 	var req CreatePostRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// An empty link is the same as none
+	if req.URL != nil && *req.URL == "" {
+		req.URL = nil
+	}
+	if req.URL != nil && !isWebURL(*req.URL) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "URL must be an http or https link"})
 		return
 	}
 
@@ -90,12 +100,7 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		Body:      post.Body,
 		URL:       post.URL,
 		VoteCount: post.VoteCount,
-		Author: UserResponse{
-			ID:       author.ID,
-			Username: author.Username,
-			Email:    author.Email,
-			Role:     author.Role,
-		},
+		Author:    newAuthorResponse(author),
 		CreatedAt: post.CreatedAt,
 		UpdatedAt: post.UpdatedAt,
 	})
@@ -145,12 +150,7 @@ func (h *PostHandler) ListPosts(c *gin.Context) {
 			Body:      post.Body,
 			URL:       post.URL,
 			VoteCount: post.VoteCount,
-			Author: UserResponse{
-				ID:       post.Author.ID,
-				Username: post.Author.Username,
-				Email:    post.Author.Email,
-				Role:     post.Author.Role,
-			},
+			Author:    newAuthorResponse(post.Author),
 			CreatedAt: post.CreatedAt,
 			UpdatedAt: post.UpdatedAt,
 		}
@@ -180,12 +180,7 @@ func (h *PostHandler) GetPost(c *gin.Context) {
 		Body:      post.Body,
 		URL:       post.URL,
 		VoteCount: post.VoteCount,
-		Author: UserResponse{
-			ID:       post.Author.ID,
-			Username: post.Author.Username,
-			Email:    post.Author.Email,
-			Role:     post.Author.Role,
-		},
+		Author:    newAuthorResponse(post.Author),
 		CreatedAt: post.CreatedAt,
 		UpdatedAt: post.UpdatedAt,
 	})
@@ -204,7 +199,7 @@ func (h *PostHandler) DeletePost(c *gin.Context) {
 
 	// Check if user is author or admin
 	userRole, _ := c.Get("user_role")
-	isAdmin := userRole == "admin"
+	isAdmin := userRole == models.RoleAdmin
 	if post.AuthorID != userID && !isAdmin {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized"})
 		return
@@ -273,6 +268,12 @@ func (h *PostHandler) VotePost(c *gin.Context) {
 	h.DB.Create(&vote)
 	h.recalculateVoteCount(postID)
 	c.JSON(http.StatusOK, gin.H{"message": "Vote recorded"})
+}
+
+// isWebURL rejects links such as javascript: that would run in the reader's page.
+func isWebURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 func (h *PostHandler) addTagsToPost(c *gin.Context, postID uuid.UUID, tags []string) {

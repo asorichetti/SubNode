@@ -6,6 +6,9 @@ export interface User {
   created_at: string
 }
 
+// The public part of a user, shown on posts and comments
+export type Author = Pick<User, 'id' | 'username' | 'role'>
+
 export interface Node {
   id: string
   slug: string
@@ -25,7 +28,7 @@ export interface Post {
   body: string
   url?: string
   vote_count: number
-  author: User
+  author: Author
   created_at: string
   updated_at: string
 }
@@ -37,7 +40,7 @@ export interface Comment {
   parent_id?: string
   body: string
   vote_count: number
-  author: User
+  author: Author
   replies?: Comment[]
   created_at: string
   updated_at: string
