@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
 
+env:
+  # Throwaway account for the UI journeys
+  SUBNODE_ADMIN_USERNAME: admin
+  SUBNODE_ADMIN_PASSWORD: ci-admin-password
+
 jobs:
   # =====================================================================
   # BACKEND BUILD & LINT
@@ -40,6 +45,9 @@ jobs:
 
       - name: Build backend
         run: cd backend && go build ./...
+
+      - name: Run tests
+        run: cd backend && go test -race ./...
 
   # =====================================================================
   # FRONTEND BUILD
@@ -139,34 +147,8 @@ jobs:
       - name: Install Playwright driver & browsers
         run: cd tools/ui-cli && go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install --with-deps
 
-      - name: Start frontend server
-        run: |
-          cd frontend && npm run build
-          npx vite preview --port 3000 --host 0.0.0.0 &
-          sleep 3
-          # Wait for frontend
-          for i in {1..10}; do
-            if curl -sf http://localhost:3000/ > /dev/null 2>&1; then
-              echo "Frontend is ready"
-              break
-            fi
-            sleep 1
-          done
-          # Check if server is still running
-          if ! curl -sf http://localhost:3000/ > /dev/null 2>&1; then
-            echo "Frontend server failed to start"
-            exit 1
-          fi
-
-      - name: Start backend server
-        run: |
-          cd backend && go run ./cmd/server &
-          sleep 3
-          # Wait for health endpoint
-          for i in {1..10}; do
-            curl -sf http://localhost:8080/health && break
-            sleep 1
-          done
+      - name: Start servers
+        run: .github/scripts/start-servers.sh
 
       - name: Run journey tests --ux-gates off
         run: |
@@ -228,29 +210,11 @@ jobs:
       - name: Install deps
         run: |
           cd frontend && npm ci
+          npm run build
           cd ../backend && go mod download
 
-      - name: Start frontend server
-        run: |
-          cd frontend && npm run build
-          npx vite preview --port 3000 --host 0.0.0.0 &
-          sleep 3
-          for i in {1..10}; do
-            if curl -sf http://localhost:3000/ > /dev/null 2>&1; then
-              echo "Frontend is ready"
-              break
-            fi
-            sleep 1
-          done
-
-      - name: Start backend server (auto-seeds)
-        run: |
-          cd backend && go run ./cmd/server &
-          sleep 3
-          for i in {1..10}; do
-            curl -sf http://localhost:8080/health && break
-            sleep 1
-          done
+      - name: Start servers
+        run: .github/scripts/start-servers.sh
 
       - name: Install Playwright driver & browsers
         run: cd tools/ui-cli && go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install --with-deps
@@ -260,26 +224,17 @@ jobs:
           cd tools/ui-cli
           go build -o /tmp/ui-cli .
           
-          # Wait for backend to be ready
-          for i in {1..10}; do
-            if curl -sf http://localhost:8080/health > /dev/null 2>&1; then
-              echo "Backend is ready"
-              break
-            fi
-            sleep 1
-          done
-          
           echo "=== REGRESSION SWEEP ==="
-          echo "Running all 28 journeys with UX gates enabled..."
+          echo "Running all journeys with UX gates enabled..."
           echo ""
           
           # Run with warn mode (catches issues but doesn't fail)
-          WARN_OUTPUT=$(/tmp/ui-cli journey --ux-gates warn 2>&1)
-          WARN_EXIT=$?
+          WARN_EXIT=0
+          WARN_OUTPUT=$(/tmp/ui-cli journey --ux-gates warn 2>&1) || WARN_EXIT=$?
           
           # Run with off mode (baseline)
-          OFF_OUTPUT=$(/tmp/ui-cli journey --ux-gates off 2>&1)
-          OFF_EXIT=$?
+          OFF_EXIT=0
+          OFF_OUTPUT=$(/tmp/ui-cli journey --ux-gates off 2>&1) || OFF_EXIT=$?
           
           echo ""
           echo "=== RESULTS ==="
@@ -287,17 +242,18 @@ jobs:
           echo "With --ux-gates off:  exit $OFF_EXIT"
           
           # Count passing journeys
-          PASS_WARN=$(echo "$WARN_OUTPUT" | grep -c "✓ Journey.*passed" || echo "0")
-          PASS_OFF=$(echo "$OFF_OUTPUT" | grep -c "✓ Journey.*passed" || echo "0")
+          TOTAL=$(echo "$OFF_OUTPUT" | grep -c "^Running journey" || true)
+          PASS_WARN=$(echo "$WARN_OUTPUT" | grep -c "✓ Journey.*passed" || true)
+          PASS_OFF=$(echo "$OFF_OUTPUT" | grep -c "✓ Journey.*passed" || true)
           
-          echo "Passed with warn: $PASS_WARN/28"
-          echo "Passed with off:  $PASS_OFF/28"
+          echo "Passed with warn: $PASS_WARN/$TOTAL"
+          echo "Passed with off:  $PASS_OFF/$TOTAL"
           
           # Fail if baseline fails
           if [ "$OFF_EXIT" -ne 0 ]; then
             echo ""
             echo "❌ BASELINE FAILURE: Journeys failing with gates disabled"
-            echo "$OFF_OUTPUT" | tail -20
+            echo "$OFF_OUTPUT" | grep -A3 "✗"
             exit 1
           fi
           
@@ -305,7 +261,7 @@ jobs:
           if [ "$WARN_EXIT" -ne 0 ]; then
             echo ""
             echo "⚠️  WARNING: Some journeys failing with UX gates enabled"
-            echo "$WARN_OUTPUT" | grep -A2 "Gate failures:" || true
+            echo "$WARN_OUTPUT" | grep -A3 -E "Gate failures:|✗" || true
           fi
           
           # Report gate findings to artifacts

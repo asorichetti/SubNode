@@ -16,6 +16,9 @@ type Journey struct {
 	Suite string
 	Desc  string
 	Run   func(*Context) error
+
+	// ExpectStatus lists the error responses this journey causes on purpose
+	ExpectStatus []int
 }
 
 // Context carries the page and utilities for a journey

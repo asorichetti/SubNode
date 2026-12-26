@@ -1,190 +1,117 @@
 package journeys
 
 import (
-	"github.com/mxschmitt/playwright-go"
+	"fmt"
+	"net/http"
+	"time"
 )
 
 func init() {
 	Register(Journey{
-		Name: "auth-login-page",
+		Name:  "auth-login-page",
 		Suite: "auth",
-		Desc: "Login page renders with form fields",
+		Desc:  "Login page renders with form fields",
 		Run: func(ctx *Context) error {
-			// Navigate
-			if err := ctx.Goto("/login"); err != nil {
-				return err
-			}
-
-			// Assert: Login form present
-			form := ctx.Page.Locator("[data-testid=auth-login-form]")
-			if err := form.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			// Assert: Username field present
-			username := ctx.Page.Locator("[data-testid=auth-username]")
-			if err := username.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			// Assert: Password field present
-			password := ctx.Page.Locator("[data-testid=auth-password]")
-			if err := password.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			// Assert: Submit button present
-			submit := ctx.Page.Locator("[data-testid=auth-submit]")
-			if err := submit.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			return nil
+			return steps(
+				func() error { return ctx.Goto("/login") },
+				func() error {
+					return ctx.visible(testID("auth-login-form"), testID("auth-username"), testID("auth-password"), testID("auth-submit"))
+				},
+			)
 		},
 	})
 
 	Register(Journey{
-		Name: "auth-login-invalid",
-		Suite: "auth",
-		Desc: "Login with invalid credentials shows error",
+		Name:         "auth-login-invalid",
+		Suite:        "auth",
+		Desc:         "Login with invalid credentials shows error",
+		ExpectStatus: []int{http.StatusUnauthorized},
 		Run: func(ctx *Context) error {
-			// Navigate
-			if err := ctx.Goto("/login"); err != nil {
-				return err
-			}
-
-			// Fill form
-			username := ctx.Page.Locator("[data-testid=auth-username]")
-			if err := username.Fill("nonexistent"); err != nil {
-				return err
-			}
-
-			password := ctx.Page.Locator("[data-testid=auth-password]")
-			if err := password.Fill("wrongpassword"); err != nil {
-				return err
-			}
-
-			// Click submit
-			submit := ctx.Page.Locator("[data-testid=auth-submit]")
-			if err := submit.Click(); err != nil {
-				return err
-			}
-
-			// Assert: Error message shown
-			// Note: This depends on backend implementation
-			// Just verify navigation happened or stayed on page
-
-			return nil
+			return steps(
+				func() error { return ctx.Goto("/login") },
+				func() error { return ctx.fill("auth-username", "nonexistent") },
+				func() error { return ctx.fill("auth-password", "wrongpassword") },
+				func() error { return ctx.click(testID("auth-submit")) },
+				func() error { return ctx.text("Invalid credentials") },
+				func() error { return ctx.visible(testID("nav-login")) },
+			)
 		},
 	})
 
 	Register(Journey{
-		Name: "auth-register-page",
+		Name:  "auth-register-page",
 		Suite: "auth",
-		Desc: "Registration page renders with invite code field",
+		Desc:  "Registration page renders with invite code field",
 		Run: func(ctx *Context) error {
-			// Navigate
-			if err := ctx.Goto("/register"); err != nil {
-				return err
-			}
-
-			// Assert: Register form present
-			form := ctx.Page.Locator("[data-testid=auth-register-form]")
-			if err := form.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			// Assert: Invite code field present
-			inviteCode := ctx.Page.Locator("[data-testid=auth-invite-code]")
-			if err := inviteCode.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			// Assert: Email field present
-			email := ctx.Page.Locator("[data-testid=auth-email]")
-			if err := email.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			// Assert: Submit button present
-			submit := ctx.Page.Locator("[data-testid=auth-submit]")
-			if err := submit.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			return nil
+			return steps(
+				func() error { return ctx.Goto("/register") },
+				func() error {
+					return ctx.visible(testID("auth-register-form"), testID("auth-invite-code"), testID("auth-email"), testID("auth-submit"))
+				},
+			)
 		},
 	})
 
 	Register(Journey{
-		Name: "auth-invalid-code",
+		Name:  "auth-register",
 		Suite: "auth",
-		Desc: "Registration with invalid invite code shows error",
+		Desc:  "An invite code from the dashboard creates a new account",
 		Run: func(ctx *Context) error {
-			// Navigate
-			if err := ctx.Goto("/register"); err != nil {
+			if err := ctx.login(); err != nil {
 				return err
 			}
-
-			// Fill form with invalid code
-			inviteCode := ctx.Page.Locator("[data-testid=auth-invite-code]")
-			if err := inviteCode.Fill("INVALID-CODE"); err != nil {
+			code, err := ctx.createInvite()
+			if err != nil {
 				return err
 			}
-
-			username := ctx.Page.Locator("[data-testid=auth-username]")
-			if err := username.Fill("testuser123"); err != nil {
-				return err
-			}
-
-			email := ctx.Page.Locator("[data-testid=auth-email]")
-			if err := email.Fill("test@example.com"); err != nil {
-				return err
-			}
-
-			password := ctx.Page.Locator("[data-testid=auth-password]")
-			if err := password.Fill("password123"); err != nil {
-				return err
-			}
-
-			// Click submit
-			submit := ctx.Page.Locator("[data-testid=auth-submit]")
-			if err := submit.Click(); err != nil {
-				return err
-			}
-
-			// Assert: Error message shown (if backend exists)
-			errorMsg := ctx.Page.Locator("[data-testid=auth-error]")
-			// Error may or may not appear depending on backend state
-			_ = errorMsg
-
-			return nil
+			username := fmt.Sprintf("user%d", time.Now().UnixNano())
+			return steps(
+				func() error { return ctx.click(testID("nav-logout")) },
+				func() error { return ctx.click(testID("nav-register")) },
+				func() error { return ctx.register(code, username) },
+				func() error { return ctx.visible(testID("nav-logout")) },
+				func() error { return ctx.text(username) },
+			)
 		},
 	})
 
 	Register(Journey{
-		Name: "auth-logout",
-		Suite: "auth",
-		Desc: "Logged out state shows login/register links",
+		Name:         "auth-invalid-code",
+		Suite:        "auth",
+		Desc:         "Registration with invalid invite code shows error",
+		ExpectStatus: []int{http.StatusForbidden},
 		Run: func(ctx *Context) error {
-			// Navigate to home
-			if err := ctx.Goto("/"); err != nil {
-				return err
-			}
-
-			// Assert: Login link present (for unauthenticated users)
-			loginLink := ctx.Page.Locator("[data-testid=nav-login]")
-			if err := loginLink.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			// Assert: Register link present
-			registerLink := ctx.Page.Locator("[data-testid=nav-register]")
-			if err := registerLink.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateVisible}); err != nil {
-				return err
-			}
-
-			return nil
+			return steps(
+				func() error { return ctx.Goto("/register") },
+				func() error { return ctx.register("INVALID-CODE", "testuser123") },
+				func() error { return ctx.text("Invalid or expired invite code") },
+				func() error { return ctx.visible(testID("nav-login")) },
+			)
 		},
 	})
+
+	Register(Journey{
+		Name:  "auth-logout",
+		Suite: "auth",
+		Desc:  "Logging out shows login/register links",
+		Run: func(ctx *Context) error {
+			return steps(
+				ctx.login,
+				func() error { return ctx.click(testID("nav-logout")) },
+				func() error { return ctx.visible(testID("nav-login"), testID("nav-register")) },
+				func() error { return ctx.Goto("/") },
+				func() error { return ctx.visible(testID("nav-login")) },
+			)
+		},
+	})
+}
+
+func (c *Context) register(code, username string) error {
+	return steps(
+		func() error { return c.fill("auth-invite-code", code) },
+		func() error { return c.fill("auth-username", username) },
+		func() error { return c.fill("auth-email", username+"@example.com") },
+		func() error { return c.fill("auth-password", "password123") },
+		func() error { return c.click(testID("auth-submit")) },
+	)
 }

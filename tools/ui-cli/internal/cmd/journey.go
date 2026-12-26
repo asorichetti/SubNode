@@ -18,9 +18,10 @@ var journeyGrep string
 var journeySuite string
 
 var journeyCmd = &cobra.Command{
-	Use:   "journey [name] | --list | --suite X | --grep X",
-	Short: "Run test journeys",
-	Long:  `Run UI test journeys against the running application.`,
+	SilenceUsage: true,
+	Use:          "journey [name] | --list | --suite X | --grep X",
+	Short:        "Run test journeys",
+	Long:         `Run UI test journeys against the running application.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if journeyList {
 			return listJourneys()
@@ -46,6 +47,7 @@ func listJourneys() error {
 
 func runJourneys(args []string) error {
 	allJourneys := journeys.All()
+	var failures []error // reported as they happen; one failure doesn't stop the rest
 	if len(args) > 0 {
 		// Run specific journeys
 		for _, name := range args {
@@ -53,7 +55,8 @@ func runJourneys(args []string) error {
 				if j.Name == name {
 					fmt.Fprintf(os.Stderr, "Running journey: %s\n", name)
 					if err := runJourney(j); err != nil {
-						return err
+						fmt.Fprintf(os.Stderr, "✗ %v\n", err)
+						failures = append(failures, err)
 					}
 				}
 			}
@@ -69,9 +72,13 @@ func runJourneys(args []string) error {
 			}
 			fmt.Fprintf(os.Stderr, "Running journey: %s\n", j.Name)
 			if err := runJourney(j); err != nil {
-				return err
+				fmt.Fprintf(os.Stderr, "✗ %v\n", err)
+				failures = append(failures, err)
 			}
 		}
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("%d journeys failed", len(failures))
 	}
 	return nil
 }
@@ -124,7 +131,7 @@ func runJourney(j journeys.Journey) error {
 
 	// Run console and network gates at the end
 	uxgates.RunConsole(page, snapshots, recorder)
-	uxgates.RunNetwork(page, snapshots, recorder)
+	uxgates.RunNetwork(page, snapshots, recorder, j.ExpectStatus...)
 
 	if recorder.Failed() && uxGates != "off" {
 		fmt.Fprintf(os.Stderr, "\n⚠️ Gate failures:\n")
