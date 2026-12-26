@@ -18,6 +18,15 @@ import (
 func main() {
 	// Load configuration
 	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
+	if cfg.Server.Mode != "release" {
+		log.Println("WARNING: not in release mode: weak JWT secrets are accepted, so don't expose this server")
+	}
+	if len(cfg.Server.TrustedProxies) == 0 {
+		log.Println("WARNING: TRUSTED_PROXIES is empty: X-Forwarded-For is ignored, so behind a proxy all clients share one IP and rate limit")
+	}
 
 	// Gin mode
 	gin.SetMode(cfg.Server.Mode)
@@ -60,12 +69,16 @@ func main() {
 	authHandler := handlers.NewAuthHandler(db, cfg.Auth.JWTSecret, tokenExpiry)
 
 	// Setup routes
-	router := routes.Setup(db, authMiddleware, authHandler,
+	router, err := routes.Setup(db, authMiddleware, authHandler,
+		cfg.Server.TrustedProxies,
 		cfg.CORS.AllowedOrigins,
 		cfg.RateLimit.Enabled,
 		cfg.RateLimit.Requests,
 		cfg.RateLimit.Window,
 	)
+	if err != nil {
+		log.Fatalf("Failed to set up routes: %v", err)
+	}
 
 	// Start server
 	addr := fmt.Sprintf(":%s", cfg.Server.Port)

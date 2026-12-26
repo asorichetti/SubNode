@@ -2,6 +2,8 @@ package config
 
 import (
 	"os"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,8 +34,8 @@ func TestLoad_Defaults(t *testing.T) {
 		t.Errorf("Expected token expiry 60, got %d", cfg.Auth.TokenExpiry)
 	}
 
-	if cfg.CORS.AllowedOrigins != "*" {
-		t.Errorf("Expected CORS allowed origins *, got %s", cfg.CORS.AllowedOrigins)
+	if len(cfg.CORS.AllowedOrigins) != 0 {
+		t.Errorf("Expected no CORS allowed origins, got %v", cfg.CORS.AllowedOrigins)
 	}
 
 	if cfg.Admin.Username != "admin" {
@@ -51,7 +53,8 @@ func TestLoad_EnvOverrides(t *testing.T) {
 	os.Setenv("DB_DRIVER", "postgres")
 	os.Setenv("JWT_SECRET", "custom-secret")
 	os.Setenv("JWT_EXPIRY", "120")
-	os.Setenv("CORS_ALLOWED_ORIGINS", "https://example.com")
+	os.Setenv("CORS_ALLOWED_ORIGINS", "https://example.com, https://b.example")
+	os.Setenv("TRUSTED_PROXIES", "10.0.0.0/8")
 	os.Setenv("ADMIN_USERNAME", "host")
 	os.Setenv("ADMIN_PASSWORD", "s3cret")
 	os.Setenv("RATE_LIMIT_ENABLED", "false")
@@ -80,8 +83,12 @@ func TestLoad_EnvOverrides(t *testing.T) {
 		t.Errorf("Expected token expiry 120, got %d", cfg.Auth.TokenExpiry)
 	}
 
-	if cfg.CORS.AllowedOrigins != "https://example.com" {
-		t.Errorf("Expected CORS allowed origins https://example.com, got %s", cfg.CORS.AllowedOrigins)
+	if want := []string{"https://example.com", "https://b.example"}; !reflect.DeepEqual(cfg.CORS.AllowedOrigins, want) {
+		t.Errorf("Expected CORS allowed origins %v, got %v", want, cfg.CORS.AllowedOrigins)
+	}
+
+	if want := []string{"10.0.0.0/8"}; !reflect.DeepEqual(cfg.Server.TrustedProxies, want) {
+		t.Errorf("Expected trusted proxies %v, got %v", want, cfg.Server.TrustedProxies)
 	}
 
 	if cfg.Admin.Username != "host" {
@@ -111,11 +118,41 @@ func TestLoad_EnvOverrides(t *testing.T) {
 	os.Unsetenv("JWT_SECRET")
 	os.Unsetenv("JWT_EXPIRY")
 	os.Unsetenv("CORS_ALLOWED_ORIGINS")
+	os.Unsetenv("TRUSTED_PROXIES")
 	os.Unsetenv("ADMIN_USERNAME")
 	os.Unsetenv("ADMIN_PASSWORD")
 	os.Unsetenv("RATE_LIMIT_ENABLED")
 	os.Unsetenv("RATE_LIMIT_REQUESTS")
 	os.Unsetenv("RATE_LIMIT_WINDOW")
+}
+
+func TestValidate(t *testing.T) {
+	strong := strings.Repeat("x", minJWTSecretLength)
+	tests := []struct {
+		name    string
+		mode    string
+		secret  string
+		proxies []string
+		wantErr bool
+	}{
+		{"release with strong secret", "release", strong, []string{"10.0.0.0/8", "fd00::/8"}, false},
+		{"release with default secret", "release", "change-this-in-production", nil, true},
+		{"release with short secret", "release", strong[1:], nil, true},
+		{"debug with default secret", "debug", "change-this-in-production", nil, false},
+		{"debug with empty secret", "debug", "", nil, true},
+		{"proxy is not a CIDR", "release", strong, []string{"10.0.0.1"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &Config{
+				Server: ServerConfig{Mode: tt.mode, TrustedProxies: tt.proxies},
+				Auth:   AuthConfig{JWTSecret: tt.secret},
+			}
+			if err := cfg.Validate(); (err != nil) != tt.wantErr {
+				t.Errorf("Validate() = %v, want error: %v", err, tt.wantErr)
+			}
+		})
+	}
 }
 
 func TestGetDSN_SQLite(t *testing.T) {

@@ -1,11 +1,17 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
+
+// minJWTSecretLength also rules out every placeholder secret in this repo.
+const minJWTSecretLength = 32
 
 type Config struct {
 	Server    ServerConfig
@@ -26,6 +32,10 @@ type AdminConfig struct {
 type ServerConfig struct {
 	Port string
 	Mode string // "debug", "release", "test"
+
+	// TrustedProxies lists the CIDRs whose X-Forwarded-For is believed.
+	// Empty means none: the client IP is the connecting peer.
+	TrustedProxies []string
 }
 
 type DatabaseConfig struct {
@@ -45,7 +55,7 @@ type AuthConfig struct {
 }
 
 type CORSConfig struct {
-	AllowedOrigins string // comma-separated list of allowed origins
+	AllowedOrigins []string // empty means same-origin only
 }
 
 type RateLimitConfig struct {
@@ -64,6 +74,8 @@ func Load() *Config {
 		Server: ServerConfig{
 			Port: getEnv("SERVER_PORT", "8080"),
 			Mode: getEnv("SERVER_MODE", "release"),
+
+			TrustedProxies: splitList(getEnv("TRUSTED_PROXIES", "")),
 		},
 		Database: DatabaseConfig{
 			Driver:     getEnv("DB_DRIVER", "sqlite"),
@@ -84,7 +96,7 @@ func Load() *Config {
 			Password: getEnv("ADMIN_PASSWORD", ""),
 		},
 		CORS: CORSConfig{
-			AllowedOrigins: getEnv("CORS_ALLOWED_ORIGINS", "*"),
+			AllowedOrigins: splitList(getEnv("CORS_ALLOWED_ORIGINS", "")),
 		},
 		RateLimit: RateLimitConfig{
 			Enabled:  rlEnabled == "true",
@@ -92,6 +104,34 @@ func Load() *Config {
 			Window:   time.Duration(rlWindowMinutes) * time.Minute,
 		},
 	}
+}
+
+// Validate reports settings the server must not start with. The JWT secret
+// signs every session, so a guessable one lets anybody become admin.
+func (c *Config) Validate() error {
+	if c.Server.Mode == "release" && len(c.Auth.JWTSecret) < minJWTSecretLength {
+		return fmt.Errorf("JWT_SECRET must be at least %d characters in release mode; generate one with: openssl rand -base64 48", minJWTSecretLength)
+	}
+	if c.Auth.JWTSecret == "" {
+		return errors.New("JWT_SECRET must not be empty")
+	}
+	for _, cidr := range c.Server.TrustedProxies {
+		if _, err := netip.ParsePrefix(cidr); err != nil {
+			return fmt.Errorf("TRUSTED_PROXIES: invalid CIDR %q", cidr)
+		}
+	}
+	return nil
+}
+
+// splitList parses a comma-separated value, ignoring spaces and empty items.
+func splitList(raw string) []string {
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func (c *DatabaseConfig) GetDSN() string {

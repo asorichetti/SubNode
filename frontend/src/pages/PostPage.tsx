@@ -3,6 +3,9 @@ import { useParams, Link } from 'react-router-dom'
 import { apiService, Post } from '../services/api'
 import { useToast } from '../components/Toast'
 
+// Posts saved before the API checked links may hold javascript: URLs
+const isWebUrl = (url: string) => /^https?:\/\//i.test(url)
+
 const PostPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const { addToast } = useToast()
@@ -75,7 +78,7 @@ const PostPage: React.FC = () => {
 
         <div className="prose prose-invert max-w-none">
           <p className="text-[#e7e9ea] whitespace-pre-wrap">{post.body || 'No content'}</p>
-          {post.url && (
+          {post.url && isWebUrl(post.url) && (
             <a href={post.url} target="_blank" rel="noopener noreferrer" className="text-orange-400 hover:text-orange-300 break-all">
               {post.url}
             </a>

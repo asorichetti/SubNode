@@ -39,17 +39,25 @@ kubectl create secret generic subnode-db \
 # Create JWT secret
 kubectl create secret generic subnode-secrets \
   --namespace=subnode \
-  --from-literal=JWT_SECRET=your-secret-key-here \
+  --from-literal=JWT_SECRET="$(openssl rand -base64 48)" \
   --from-literal=ADMIN_USERNAME=admin \
   --from-literal=ADMIN_PASSWORD=change-me
 ```
 
 > The server refuses to start in release mode (`SERVER_MODE=release`, the
-> default) unless `ADMIN_PASSWORD` is set to a non-default value. These
-> credentials are only used for the initial seed (first boot on an empty
+> default) unless `JWT_SECRET` has at least 32 characters and
+> `ADMIN_PASSWORD` is set to a non-default value. The admin credentials are
+> only used for the initial seed (first boot on an empty
 > database).
 
-### 3. Deploy
+### 3. Set the trusted proxies
+
+Set `TRUSTED_PROXIES` in the manifest to your cluster's pod network. The
+backend only believes `X-Forwarded-For` from those addresses. If it doesn't
+cover the frontend and ingress controller pods, all clients share one rate
+limit.
+
+### 4. Deploy
 
 ```bash
 # Apply manifests
@@ -60,7 +68,7 @@ kubectl get pods -n subnode
 kubectl get services -n subnode
 ```
 
-### 4. Access the Application
+### 5. Access the Application
 
 ```bash
 # For NodePort (local dev)

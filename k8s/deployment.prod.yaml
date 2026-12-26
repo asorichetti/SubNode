@@ -78,6 +78,10 @@ spec:
                   key: ADMIN_PASSWORD
             - name: SERVER_MODE
               value: "release"
+            # Replace with your pod network. It must cover the frontend and ingress
+            # controller pods, or all clients share one rate limit.
+            - name: TRUSTED_PROXIES
+              value: "10.0.0.0/8"
           resources:
             requests:
               memory: "128Mi"

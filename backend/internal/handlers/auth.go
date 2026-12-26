@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -11,6 +12,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
+
+var errInviteUsedUp = errors.New("invite code has no uses left")
 
 type AuthHandler struct {
 	DB       *gorm.DB
@@ -40,6 +43,17 @@ type UserResponse struct {
 	Email     string          `json:"email"`
 	Role      models.UserRole `json:"role"`
 	CreatedAt time.Time       `json:"created_at"`
+}
+
+// AuthorResponse is the part of a user that anyone can see.
+type AuthorResponse struct {
+	ID       uuid.UUID       `json:"id"`
+	Username string          `json:"username"`
+	Role     models.UserRole `json:"role"`
+}
+
+func newAuthorResponse(u models.User) AuthorResponse {
+	return AuthorResponse{ID: u.ID, Username: u.Username, Role: u.Role}
 }
 
 // Register handles user registration with invite code
@@ -97,15 +111,27 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		Role:     invite.Role,
 	}
 
-	if err := h.DB.Create(&user).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
+	// Claim the invite and create the user together. The checks above only pick
+	// the error message: simultaneous signups all pass them, so the conditional
+	// update is what enforces the limit.
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		claim := tx.Model(&models.InviteCode{}).
+			Where("id = ? AND deleted_at IS NULL AND (max_uses <= 0 OR uses < max_uses)", invite.ID).
+			Update("uses", gorm.Expr("uses + 1"))
+		if claim.Error != nil {
+			return claim.Error
+		}
+		if claim.RowsAffected == 0 {
+			return errInviteUsedUp
+		}
+		return tx.Create(&user).Error
+	})
+	if errors.Is(err, errInviteUsedUp) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Invite code has reached maximum uses"})
 		return
 	}
-
-	// Increment invite code usage
-	invite.Uses++
-	if err := h.DB.Save(&invite).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update invite"})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
 		return
 	}
 
