@@ -27,6 +27,19 @@ interface RegisterRequest {
   code: string
 }
 
+// post reports the server's error message instead of axios's status code text
+async function post<T>(path: string, data: unknown): Promise<T> {
+  try {
+    const response = await axios.post(`${API_URL}${path}`, data)
+    return response.data
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      throw new Error(error.response?.data?.error || 'Network error')
+    }
+    throw error
+  }
+}
+
 class AuthService {
   getToken(): string | null {
     return localStorage.getItem('token')
@@ -49,15 +62,15 @@ class AuthService {
   }
 
   async login(data: LoginRequest): Promise<AuthResponse> {
-    const response = await axios.post(`${API_URL}/auth/login`, data)
-    this.setToken(response.data.token)
-    return response.data
+    const response = await post<AuthResponse>('/auth/login', data)
+    this.setToken(response.token)
+    return response
   }
 
   async register(data: RegisterRequest): Promise<AuthResponse> {
-    const response = await axios.post(`${API_URL}/auth/register`, data)
-    this.setToken(response.data.token)
-    return response.data
+    const response = await post<AuthResponse>('/auth/register', data)
+    this.setToken(response.token)
+    return response
   }
 
   async getCurrentUser(): Promise<User> {

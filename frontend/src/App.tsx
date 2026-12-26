@@ -14,7 +14,8 @@ import BrokenPage from './pages/BrokenPage'
 import ErrorBoundary from './components/ErrorBoundary'
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, isLoading } = useAuth()
+  if (isLoading) return null // a reload hasn't restored the session yet
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" />
 }
 

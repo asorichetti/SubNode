@@ -52,6 +52,14 @@ Run test journeys.
 ./ui-cli journey --grep "login"
 ```
 
+Journeys need a running backend and frontend. They log in with
+`SUBNODE_ADMIN_USERNAME` and `SUBNODE_ADMIN_PASSWORD` (default `admin`/`admin`,
+the development account) and leave invites and accounts behind, so don't run them
+against a real instance.
+
+Each run makes hundreds of requests from one address. Start the backend with
+`RATE_LIMIT_ENABLED=false`.
+
 ### `smoke`
 Run core smoke tests in headless mode with strict gate validation.
 
@@ -149,7 +157,7 @@ cd tools/ui-cli
 - [x] `gofmt -l .` is clean
 - [x] `journey --list` prints all journeys
 - [x] All commands work and write bundles
-- [x] **28/28 journeys pass** with `--ux-gates off` (26 tests + 2 gate proofs)
+- [x] **30/30 journeys pass** against a running backend (28 tests + 2 gate proofs)
 - [x] All journeys pass with `--ux-gates fail` (except gate proof journeys)
 - [x] Gates proven to fire on broken page (§8)
 - [x] README documents setup and commands

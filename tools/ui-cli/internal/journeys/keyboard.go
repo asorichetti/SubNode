@@ -1,130 +1,95 @@
 package journeys
 
-import ()
+import (
+	"errors"
+	"fmt"
+	"net/http"
+)
 
 func init() {
 	Register(Journey{
-		Name: "keyboard-tab-order",
+		Name:  "keyboard-tab-order",
 		Suite: "keyboard",
-		Desc: "Tab order follows logical reading order",
+		Desc:  "Tab order follows logical reading order",
 		Run: func(ctx *Context) error {
-			// Navigate
 			if err := ctx.Goto("/"); err != nil {
 				return err
 			}
-
-			// Get focusable elements in order
-			focusable, _ := ctx.Page.Evaluate(`() => {
-				const elements = document.querySelectorAll('a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
-				return Array.from(elements).map(el => ({
-					tag: el.tagName.toLowerCase(),
-					type: el.type || null,
-					role: el.getAttribute('role'),
-					text: (el.innerText || el.getAttribute('aria-label') || '').trim().substring(0, 50)
-				}));
-			}`)
-
-			// Verify at least some focusable elements exist
-			_ = focusable
-
+			for _, want := range []string{"nav-home", "nav-login", "nav-register", "home-node-card"} {
+				if err := ctx.Page.Keyboard().Press("Tab"); err != nil {
+					return err
+				}
+				got, err := ctx.Page.Evaluate(`() => document.activeElement.getAttribute("data-testid")`)
+				if err != nil {
+					return err
+				}
+				if got != want {
+					return fmt.Errorf("Tab moved to %v, want %s", got, want)
+				}
+			}
 			return nil
 		},
 	})
 
 	Register(Journey{
-		Name: "keyboard-escape",
+		Name:  "keyboard-escape",
 		Suite: "keyboard",
-		Desc: "Escape key closes modals/dropdowns",
+		Desc:  "Escape doesn't clear a form",
 		Run: func(ctx *Context) error {
-			// Test on login page
-			if err := ctx.Goto("/login"); err != nil {
+			if err := steps(
+				func() error { return ctx.Goto("/login") },
+				func() error { return ctx.fill("auth-username", "testuser") },
+			); err != nil {
 				return err
 			}
-
-			// Focus input
-			username := ctx.Page.Locator("[data-testid=auth-username]")
-			if err := username.Focus(); err != nil {
-				return err
-			}
-
-			// Press Escape
+			username := ctx.Page.Locator(testID("auth-username"))
 			if err := username.Press("Escape"); err != nil {
 				return err
 			}
-
-			// Page should still be functional
-			// No errors should occur
-
+			if value, err := username.InputValue(); err != nil || value != "testuser" {
+				return errors.Join(err, fmt.Errorf("username is %q after Escape", value))
+			}
 			return nil
 		},
 	})
 
 	Register(Journey{
-		Name: "keyboard-enter-submit",
-		Suite: "keyboard",
-		Desc: "Enter key submits forms",
+		Name:         "keyboard-enter-submit",
+		Suite:        "keyboard",
+		Desc:         "Enter key submits forms",
+		ExpectStatus: []int{http.StatusUnauthorized},
 		Run: func(ctx *Context) error {
-			// Navigate
-			if err := ctx.Goto("/login"); err != nil {
-				return err
-			}
-
-			// Fill username
-			username := ctx.Page.Locator("[data-testid=auth-username]")
-			if err := username.Fill("testuser"); err != nil {
-				return err
-			}
-
-			// Focus password
-			password := ctx.Page.Locator("[data-testid=auth-password]")
-			if err := password.Focus(); err != nil {
-				return err
-			}
-
-			// Press Enter
-			if err := password.Press("Enter"); err != nil {
-				return err
-			}
-
-			// Form should attempt to submit
-			// (may fail if backend not running, but no errors should occur)
-
-			return nil
+			return steps(
+				func() error { return ctx.Goto("/login") },
+				func() error { return ctx.fill("auth-username", "nonexistent") },
+				func() error { return ctx.fill("auth-password", "wrongpassword") },
+				func() error { return ctx.Page.Locator(testID("auth-password")).Press("Enter") },
+				func() error { return ctx.text("Invalid credentials") },
+			)
 		},
 	})
 
 	Register(Journey{
-		Name: "focus-visible-rings",
+		Name:  "focus-visible-rings",
 		Suite: "keyboard",
-		Desc: "Focusable elements show visible focus indicators",
+		Desc:  "Focusable elements show visible focus indicators",
 		Run: func(ctx *Context) error {
-			// Navigate
 			if err := ctx.Goto("/"); err != nil {
 				return err
 			}
-
-			// Click to focus an element
-			links := ctx.Page.Locator("a")
-			if count, _ := links.Count(); count > 0 {
-				if err := links.First().Focus(); err != nil {
-					return err
-				}
-
-				// Check focus ring is visible
-				focused, _ := ctx.Page.Evaluate(`() => {
-					const el = document.activeElement;
-					if (!el) return { hasFocus: false };
-					const style = getComputedStyle(el);
-					return {
-						hasFocus: true,
-						outline: style.outline,
-						boxShadow: style.boxShadow
-					};
-				}`)
-
-				_ = focused
+			if err := ctx.Page.Keyboard().Press("Tab"); err != nil {
+				return err
 			}
-
+			visible, err := ctx.Page.Evaluate(`() => {
+				const style = getComputedStyle(document.activeElement);
+				return style.outlineStyle !== "none" || style.boxShadow !== "none";
+			}`)
+			if err != nil {
+				return err
+			}
+			if visible != true {
+				return errors.New("the focused link has no visible outline")
+			}
 			return nil
 		},
 	})

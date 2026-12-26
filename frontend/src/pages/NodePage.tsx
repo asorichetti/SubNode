@@ -68,7 +68,7 @@ const NodePage: React.FC = () => {
         )}
         {node.rules && (
           <div className="bg-[#0f1419] rounded p-4">
-            <h3 className="font-medium mb-2">Rules:</h3>
+            <h2 className="font-medium mb-2">Rules:</h2>
             <ul className="list-disc list-inside text-[#8b929a] text-sm space-y-1">
               {node.rules.split('\n').map((rule, i) => (
                 <li key={i}>{rule}</li>

@@ -2,6 +2,7 @@ package uxgates
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"subnode-ui-cli/internal/browser"
@@ -14,8 +15,8 @@ const networkGateName = "network"
 // ExpectedMissingMarker is the marker for deliberate 404s
 const ExpectedMissingMarker = "__expected-404"
 
-// RunNetwork runs the network gate
-func RunNetwork(page playwright.Page, snapshots *browser.Snapshots, recorder *Recorder) {
+// RunNetwork runs the network gate, ignoring the expected statuses
+func RunNetwork(page playwright.Page, snapshots *browser.Snapshots, recorder *Recorder, expected ...int) {
 	duration := NewDuration()
 
 	result := Result{
@@ -33,8 +34,7 @@ func RunNetwork(page playwright.Page, snapshots *browser.Snapshots, recorder *Re
 			continue
 		}
 
-		// Skip all 500 errors (expected during error handling tests)
-		if entry.Status == 500 {
+		if slices.Contains(expected, entry.Status) {
 			continue
 		}
 
