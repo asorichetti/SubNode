@@ -50,13 +50,13 @@ const PostPage: React.FC = () => {
       <article data-testid="post-article" className="bg-[#1a1f2b] rounded-lg p-8 border border-[#373e4a]">
         <div className="flex items-start gap-4 mb-6">
           <div className="flex flex-col items-center">
-            <button data-testid="post-vote-up" className="text-[#8b929a] hover:text-orange-400 transition-colors">
+            <button data-testid="post-vote-up" aria-label="Vote up" className="text-[#8b929a] hover:text-orange-400 transition-colors">
               <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
                 <path d="M10 1l2.5 6.5H19l-5.5 4 2.5 6.5L10 13l-6 4 2.5-6.5L1 7.5h6.5z" />
               </svg>
             </button>
             <span className="font-bold text-lg my-1">{post.vote_count}</span>
-            <button data-testid="post-vote-down" className="text-[#8b929a] hover:text-blue-400 transition-colors">
+            <button data-testid="post-vote-down" aria-label="Vote down" className="text-[#8b929a] hover:text-blue-400 transition-colors">
               <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
                 <path d="M10 19l-2.5-6.5H1l5.5-4L10 2l6 4.5L13.5 12.5 19 19h-6.5z" />
               </svg>
@@ -83,7 +83,7 @@ const PostPage: React.FC = () => {
         </div>
 
         <div data-testid="post-comments" className="mt-8 pt-6 border-t border-[#373e4a]">
-          <h3 className="text-xl font-bold mb-4">Comments</h3>
+          <h2 className="text-xl font-bold mb-4">Comments</h2>
           <div className="text-[#8b929a] text-center py-8">
             <p>Comments coming soon...</p>
           </div>

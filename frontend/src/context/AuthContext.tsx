@@ -25,14 +25,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    const token = authService.getToken()
-    if (token) {
-      authService.getCurrentUser().then(setUser).catch(() => {
+    if (!authService.getToken()) {
+      setIsLoading(false)
+      return
+    }
+    authService.getCurrentUser()
+      .then(setUser)
+      .catch(() => {
         authService.removeToken()
         setUser(null)
       })
-    }
-    setIsLoading(false)
+      .finally(() => setIsLoading(false))
   }, [])
 
   const login = async (username: string, password: string) => {

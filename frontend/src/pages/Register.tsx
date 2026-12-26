@@ -44,9 +44,9 @@ const Register: React.FC = () => {
               data-testid="auth-invite-code"
               type="text"
               value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              onChange={(e) => setCode(e.target.value.trim())}
               className="w-full px-4 py-2 bg-[#0f1419] border border-[#373e4a] rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 text-[#e7e9ea] font-mono tracking-wider"
-              placeholder="XXXX-XXXX"
+              placeholder="1a2b3c4d"
               required
             />
           </div>
