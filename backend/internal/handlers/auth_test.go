@@ -8,37 +8,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/asorichetti/subnode/backend/internal/config"
+	"github.com/asorichetti/subnode/backend/internal/database"
 	"github.com/asorichetti/subnode/backend/internal/jwt"
 	"github.com/asorichetti/subnode/backend/internal/models"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
+// setupTestDB opens an in-memory database the way the server does.
 func setupTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	db, err := database.New(&config.Config{Database: config.DatabaseConfig{Driver: "sqlite", SQLitePath: ":memory:"}})
 	if err != nil {
 		t.Fatalf("Failed to open test database: %v", err)
 	}
-
-	// Create tables without UUID defaults (SQLite doesn't support gen_random_uuid)
-	tables := []string{
-		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, role TEXT DEFAULT "member", created_at DATETIME, updated_at DATETIME)`,
-		`CREATE TABLE invite_codes (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, host_id TEXT NOT NULL, max_uses INTEGER DEFAULT 1, uses INTEGER DEFAULT 0, expires_at DATETIME, role TEXT DEFAULT "member", created_at DATETIME, deleted_at DATETIME)`,
-		`CREATE TABLE nodes (id TEXT PRIMARY KEY, host_id TEXT NOT NULL, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, description TEXT, rules TEXT, created_at DATETIME, updated_at DATETIME)`,
-		`CREATE TABLE posts (id TEXT PRIMARY KEY, node_id TEXT NOT NULL, author_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT, url TEXT, vote_count INTEGER DEFAULT 0, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME)`,
-		`CREATE TABLE votes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, post_id TEXT, comment_id TEXT, vote_type TEXT NOT NULL, created_at DATETIME)`,
-	}
-
-	for _, table := range tables {
-		if err := db.Exec(table).Error; err != nil {
-			t.Fatalf("Failed to create table: %v", err)
-		}
-	}
-
 	return db
 }
 
@@ -63,23 +48,17 @@ func createTestUser(t *testing.T, db *gorm.DB) *models.User {
 	return user
 }
 
-func createInviteCode(t *testing.T, db *gorm.DB, hostID uuid.UUID) *models.InviteCode {
+func createInviteCode(t *testing.T, db *gorm.DB) *models.InviteCode {
 	t.Helper()
-	// Use raw SQL to avoid UUID issues
-	inviteID := uuid.New().String()
-	if err := db.Exec("INSERT INTO invite_codes (id, code, host_id, max_uses, uses, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		inviteID, "test-invite-code", hostID.String(), 5, 0, "member", time.Now()).Error; err != nil {
+	host := models.User{Username: "host", Email: "host@example.com", Password: "x", Role: models.RoleAdmin}
+	if err := db.Create(&host).Error; err != nil {
+		t.Fatalf("Failed to create invite host: %v", err)
+	}
+	invite := models.InviteCode{Code: "test-invite-code", HostID: host.ID, MaxUses: 5, Role: models.RoleMember}
+	if err := db.Create(&invite).Error; err != nil {
 		t.Fatalf("Failed to create invite code: %v", err)
 	}
-
-	return &models.InviteCode{
-		ID:      hostID, // dummy
-		Code:    "test-invite-code",
-		HostID:  hostID,
-		MaxUses: 5,
-		Uses:    0,
-		Role:    models.RoleMember,
-	}
+	return &invite
 }
 
 func createRouter(db *gorm.DB, handler *AuthHandler) *gin.Engine {
@@ -158,8 +137,7 @@ func TestAuthHandler_Register(t *testing.T) {
 	tokenGen := jwt.NewTokenGenerator("test-secret", 1*time.Hour)
 	handler := &AuthHandler{DB: db, tokenGen: tokenGen}
 
-	hostID := uuid.New()
-	createInviteCode(t, db, hostID)
+	createInviteCode(t, db)
 
 	r := createRouter(db, handler)
 

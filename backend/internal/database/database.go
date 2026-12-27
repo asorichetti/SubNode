@@ -3,6 +3,7 @@ package database
 import (
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	_ "modernc.org/sqlite" // the "sqlite" driver, which works without cgo
 )
 
 var defaultModels = []interface{}{
@@ -38,7 +40,7 @@ func New(cfg *config.Config) (*gorm.DB, error) {
 	case "postgres":
 		dialector = postgres.Open(cfg.Database.GetDSN())
 	case "sqlite":
-		dialector = sqlite.Open(cfg.Database.SQLitePath)
+		dialector = sqlite.Dialector{DriverName: "sqlite", DSN: sqliteDSN(cfg.Database.SQLitePath)}
 	default:
 		return nil, fmt.Errorf("unsupported database driver: %s", cfg.Database.Driver)
 	}
@@ -57,11 +59,33 @@ func New(cfg *config.Config) (*gorm.DB, error) {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
+	if cfg.Database.Driver == "sqlite" {
+		// SQLite allows one writer at a time. Sharing one connection makes
+		// requests queue for it instead of failing with "database is locked".
+		sqlDB, err := db.DB()
+		if err != nil {
+			return nil, fmt.Errorf("failed to configure database: %w", err)
+		}
+		sqlDB.SetMaxOpenConns(1)
+		// Times are stored as text, so they only sort correctly in one zone.
+		db.NowFunc = func() time.Time { return time.Now().UTC() }
+	}
+
 	if err := AutoMigrate(db); err != nil {
 		return nil, fmt.Errorf("failed to migrate database: %w", err)
 	}
 
 	return db, nil
+}
+
+// sqliteDSN enforces foreign keys, as Postgres does, and waits for locks held
+// by other processes such as backups.
+func sqliteDSN(path string) string {
+	q := url.Values{
+		"_pragma":      {"journal_mode(WAL)", "synchronous(NORMAL)", "foreign_keys(1)", "busy_timeout(5000)"},
+		"_time_format": {"sqlite"},
+	}
+	return "file:" + (&url.URL{Path: path}).EscapedPath() + "?" + q.Encode()
 }
 
 // AutoMigrate runs all database migrations

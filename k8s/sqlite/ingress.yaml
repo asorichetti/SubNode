@@ -1,0 +1,21 @@
+# Set your domain, and ingressClassName if your cluster has no default class.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: subnode
+spec:
+  tls:
+    - hosts:
+        - subnode.example.com
+      secretName: subnode-tls
+  rules:
+    - host: subnode.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http

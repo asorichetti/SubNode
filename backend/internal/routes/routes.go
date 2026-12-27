@@ -29,6 +29,12 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 		r.Use(middleware.CORS(corsOrigins))
 	}
 
+	// Health checks. These come before the rate limiter, which would otherwise
+	// make Kubernetes take a healthy pod out of service.
+	healthHandler := handlers.NewHealthHandler(db, "1.0.0")
+	r.GET("/health", healthHandler.Health)
+	r.GET("/ready", healthHandler.Ready)
+
 	// Initialize rate limiter
 	var rateLimiter *middleware.RateLimiter
 	if rateLimitEnabled {
@@ -40,7 +46,6 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 	inviteHandler := &handlers.InviteHandler{DB: db}
 	nodeHandler := &handlers.NodeHandler{DB: db}
 	postHandler := &handlers.PostHandler{DB: db}
-	healthHandler := handlers.NewHealthHandler("1.0.0")
 
 	// Public routes
 	api := r.Group("/api")
@@ -97,10 +102,6 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 		protected.POST("/posts/:id/vote", postHandler.VotePost)
 		protected.DELETE("/posts/:id", postHandler.DeletePost)
 	}
-
-	// Health check
-	r.GET("/health", healthHandler.Health)
-	r.GET("/ready", healthHandler.Ready)
 
 	return r, nil
 }

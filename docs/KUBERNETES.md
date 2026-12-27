@@ -104,7 +104,57 @@ kubectl apply -f k8s/deployment.prod.yaml
 
 Update `k8s/deployment.prod.yaml` with your domain and TLS certificate.
 
+## SQLite Deployment
+
+`k8s/sqlite` runs SubNode without a database server: one backend with its data in
+an SQLite file on a persistent volume. It suits small instances. The backend
+can't be scaled up, and each update of it causes a few seconds of downtime.
+
+The pods run without root and with read-only filesystems.
+
+### 1. Adjust the manifests
+
+- `kustomization.yaml`: your image registry and tags
+- `ingress.yaml`: your domain, and `ingressClassName` if the cluster has no default
+- `networkpolicy.yaml`: the namespace of your ingress controller
+- `backend.yaml`: `TRUSTED_PROXIES`, set to your pod network
+- `pvc.yaml`: a `storageClassName` on local or block storage if the default is a
+  network filesystem such as NFS, where SQLite's write-ahead log doesn't work
+
+### 2. Create the namespace and secrets
+
+```bash
+kubectl apply -f k8s/sqlite/namespace.yaml
+
+kubectl create secret generic subnode-secrets \
+  --namespace=subnode \
+  --from-literal=JWT_SECRET="$(openssl rand -base64 48)" \
+  --from-literal=ADMIN_PASSWORD=choose-a-password
+
+kubectl create secret tls subnode-tls \
+  --namespace=subnode --key=tls.key --cert=tls.crt
+```
+
+### 3. Deploy
+
+```bash
+kubectl apply -k k8s/sqlite
+kubectl rollout status deployment/backend -n subnode
+```
+
+### Backups
+
+Take a volume snapshot if your storage supports it. Otherwise stop the backend
+(`kubectl scale deployment backend -n subnode --replicas=0`) and copy every
+`subnode.db*` file. Recent writes can be in `subnode.db-wal`, so `subnode.db` on
+its own is not a complete backup.
+
+`kubectl delete -k k8s/sqlite` deletes the volume claim too, and usually the data
+with it.
+
 ## Scaling
+
+This applies to the PostgreSQL deployments. With SQLite, scale only the frontend.
 
 ```bash
 # Scale backend
