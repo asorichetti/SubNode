@@ -16,16 +16,6 @@ import (
 	"github.com/asorichetti/subnode/backend/internal/models"
 )
 
-// singleConn makes goroutines share one in-memory database.
-func singleConn(t *testing.T, db *gorm.DB) {
-	t.Helper()
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-}
-
 func send(r http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -57,8 +47,7 @@ func asUser(id uuid.UUID, role models.UserRole) gin.HandlerFunc {
 
 func TestRegisterConcurrentInviteUse(t *testing.T) {
 	db := setupTestDB(t)
-	singleConn(t, db)
-	createInviteCode(t, db, uuid.New()) // allows 5 uses
+	createInviteCode(t, db) // allows 5 uses
 	r := createRouter(db, NewAuthHandler(db, "test-secret", time.Hour))
 
 	codes := make([]int, 12)
@@ -85,7 +74,7 @@ func TestRegisterConcurrentInviteUse(t *testing.T) {
 // A signup that fails must give its invite use back.
 func TestRegisterFailureKeepsInvite(t *testing.T) {
 	db := setupTestDB(t)
-	createInviteCode(t, db, uuid.New())
+	createInviteCode(t, db)
 	if err := db.Exec(`CREATE TRIGGER no_users BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'no'); END`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +94,6 @@ func TestRegisterFailureKeepsInvite(t *testing.T) {
 func TestPostsHideAuthorEmail(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := setupTestDB(t)
-	// GetPost loads comments, which setupTestDB has no table for.
-	db.Exec("CREATE TABLE comments (id TEXT, post_id TEXT, author_id TEXT, parent_id TEXT, body TEXT, vote_count INTEGER, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME)")
 	authorID, postID := seedPost(t, db)
 	h := &PostHandler{DB: db}
 	r := gin.New()

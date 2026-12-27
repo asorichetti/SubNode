@@ -89,7 +89,7 @@ SubNode/
 
 - **Backend**: Go (Gin framework)
 - **Frontend**: React + TypeScript + Tailwind CSS
-- **Database**: PostgreSQL
+- **Database**: PostgreSQL or SQLite
 - **Cache**: Redis (optional)
 - **Deployment**: Kubernetes (Helm)
 - **Auth**: JWT + Invite code system

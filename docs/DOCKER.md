@@ -58,6 +58,26 @@ make dev
 
 PostgreSQL data is stored in a Docker volume named `postgres-data`.
 
+## Running the backend with SQLite
+
+The backend can use an SQLite file instead of PostgreSQL. Keep the file on a
+volume, or it is lost with the container:
+
+```bash
+docker build -t subnode-backend backend
+docker run -p 8080:8080 -v subnode-data:/data \
+  -e DB_DRIVER=sqlite -e DB_SQLITE_PATH=/data/subnode.db \
+  -e JWT_SECRET="$(openssl rand -base64 48)" \
+  -e ADMIN_PASSWORD=choose-a-password \
+  subnode-backend
+```
+
+Keep the same `JWT_SECRET` between runs, or everyone is signed out. Run only one
+backend per database file, and use local storage: SQLite's write-ahead log
+doesn't work over network filesystems such as NFS. Recent writes can be in
+`subnode.db-wal`, so back up with `sqlite3 subnode.db ".backup backup.db"`
+instead of copying the file.
+
 ## Cleanup
 
 ```bash
