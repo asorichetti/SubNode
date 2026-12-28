@@ -4,12 +4,11 @@ services:
   # PostgreSQL
   postgres:
     image: postgres:15-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-subnode}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-subnode}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-subnode}
-    ports:
-      - "5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -20,18 +19,17 @@ services:
 
   # Backend API
   backend:
+    restart: unless-stopped
     build:
       context: ../backend
       dockerfile: Dockerfile
-    ports:
-      - "8080:8080"
     environment:
       DB_DRIVER: postgres
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_DB:-subnode}
       DB_USER: ${POSTGRES_USER:-subnode}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-subnode}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       JWT_EXPIRY: ${JWT_EXPIRY:-60}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
@@ -40,7 +38,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       # Docker's default networks, where the frontend's nginx runs
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES-172.16.0.0/12}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-100}
       RATE_LIMIT_WINDOW: ${RATE_LIMIT_WINDOW:-15}
@@ -50,11 +48,14 @@ services:
 
   # Frontend
   frontend:
+    restart: unless-stopped
     build:
       context: ../frontend
       dockerfile: Dockerfile
     ports:
       - "80:80"
+    volumes:
+      - ./nginx-edge.conf:/etc/nginx/subnode.d/edge.conf:ro
     depends_on:
       - backend
 

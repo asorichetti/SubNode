@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -34,7 +35,11 @@ var screenshotCmd = &cobra.Command{
 
 		fmt.Fprintf(os.Stderr, "Screenshots: %s\n", fullURL)
 
+		var failures []error
 		for _, vpName := range screenshotViewports {
+			if _, ok := browser.ViewportPresets[vpName]; !ok {
+				return fmt.Errorf("unknown viewport %q: use desktop, tablet or mobile", vpName)
+			}
 			for _, scheme := range screenshotSchemes {
 				vp := browser.SizeFromPreset(vpName)
 				browserInstance, err := browser.New(headless)
@@ -64,6 +69,7 @@ var screenshotCmd = &cobra.Command{
 				outFile := fmt.Sprintf("%s/%s-%s-%s.png", screenshotDir, "screenshot", vpName, scheme)
 				if _, err := browser.Screenshot(page, outFile); err != nil {
 					fmt.Fprintf(os.Stderr, "  ✗ %s/%s: %v\n", vpName, scheme, err)
+					failures = append(failures, fmt.Errorf("%s/%s: %w", vpName, scheme, err))
 				} else {
 					fmt.Fprintf(os.Stderr, "  ✓ %s/%s\n", vpName, scheme)
 				}
@@ -72,11 +78,11 @@ var screenshotCmd = &cobra.Command{
 			}
 		}
 
-		return nil
+		return errors.Join(failures...)
 	},
 }
 
 func init() {
-	screenshotCmd.Flags().StringArrayVar(&screenshotViewports, "viewports", []string{"desktop"}, "Viewports to capture")
-	screenshotCmd.Flags().StringArrayVar(&screenshotSchemes, "schemes", []string{"light"}, "Color schemes")
+	screenshotCmd.Flags().StringSliceVar(&screenshotViewports, "viewports", []string{"desktop"}, "Viewports to capture")
+	screenshotCmd.Flags().StringSliceVar(&screenshotSchemes, "schemes", []string{"light"}, "Color schemes")
 }

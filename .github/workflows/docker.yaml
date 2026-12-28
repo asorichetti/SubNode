@@ -33,6 +33,8 @@ jobs:
       - name: Compute image tag
         id: tag
         run: |
+          # Forks publish to their own registry; image names are lower case
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             # Keep the leading "v" so tags match the git tag exactly
             echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
@@ -56,6 +58,6 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           push: true
-          tags: ${{ env.REGISTRY }}/asorichetti/${{ matrix.image }}:${{ steps.tag.outputs.tag }}
+          tags: ${{ env.REGISTRY }}/${{ steps.tag.outputs.owner }}/${{ matrix.image }}:${{ steps.tag.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

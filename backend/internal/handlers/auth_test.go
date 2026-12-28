@@ -5,41 +5,22 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/asorichetti/subnode/backend/internal/dbtest"
 	"github.com/asorichetti/subnode/backend/internal/jwt"
+	"github.com/asorichetti/subnode/backend/internal/middleware"
 	"github.com/asorichetti/subnode/backend/internal/models"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
 func setupTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("Failed to open test database: %v", err)
-	}
-
-	// Create tables without UUID defaults (SQLite doesn't support gen_random_uuid)
-	tables := []string{
-		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, role TEXT DEFAULT "member", created_at DATETIME, updated_at DATETIME)`,
-		`CREATE TABLE invite_codes (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, host_id TEXT NOT NULL, max_uses INTEGER DEFAULT 1, uses INTEGER DEFAULT 0, expires_at DATETIME, role TEXT DEFAULT "member", created_at DATETIME, deleted_at DATETIME)`,
-		`CREATE TABLE nodes (id TEXT PRIMARY KEY, host_id TEXT NOT NULL, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, description TEXT, rules TEXT, created_at DATETIME, updated_at DATETIME)`,
-		`CREATE TABLE posts (id TEXT PRIMARY KEY, node_id TEXT NOT NULL, author_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT, url TEXT, vote_count INTEGER DEFAULT 0, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME)`,
-		`CREATE TABLE votes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, post_id TEXT, comment_id TEXT, vote_type TEXT NOT NULL, created_at DATETIME)`,
-	}
-
-	for _, table := range tables {
-		if err := db.Exec(table).Error; err != nil {
-			t.Fatalf("Failed to create table: %v", err)
-		}
-	}
-
-	return db
+	return dbtest.Open(t)
 }
 
 func createTestUser(t *testing.T, db *gorm.DB) *models.User {
@@ -63,23 +44,17 @@ func createTestUser(t *testing.T, db *gorm.DB) *models.User {
 	return user
 }
 
-func createInviteCode(t *testing.T, db *gorm.DB, hostID uuid.UUID) *models.InviteCode {
+func createInviteCode(t *testing.T, db *gorm.DB) *models.InviteCode {
 	t.Helper()
-	// Use raw SQL to avoid UUID issues
-	inviteID := uuid.New().String()
-	if err := db.Exec("INSERT INTO invite_codes (id, code, host_id, max_uses, uses, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		inviteID, "test-invite-code", hostID.String(), 5, 0, "member", time.Now()).Error; err != nil {
+	host := models.User{Username: "host", Email: "host@example.com", Password: "x", Role: models.RoleAdmin}
+	if err := db.Create(&host).Error; err != nil {
+		t.Fatalf("Failed to create invite host: %v", err)
+	}
+	invite := models.InviteCode{Code: "test-invite-code", HostID: host.ID, MaxUses: 5, Role: models.RoleMember}
+	if err := db.Create(&invite).Error; err != nil {
 		t.Fatalf("Failed to create invite code: %v", err)
 	}
-
-	return &models.InviteCode{
-		ID:      hostID, // dummy
-		Code:    "test-invite-code",
-		HostID:  hostID,
-		MaxUses: 5,
-		Uses:    0,
-		Role:    models.RoleMember,
-	}
+	return &invite
 }
 
 func createRouter(db *gorm.DB, handler *AuthHandler) *gin.Engine {
@@ -158,8 +133,7 @@ func TestAuthHandler_Register(t *testing.T) {
 	tokenGen := jwt.NewTokenGenerator("test-secret", 1*time.Hour)
 	handler := &AuthHandler{DB: db, tokenGen: tokenGen}
 
-	hostID := uuid.New()
-	createInviteCode(t, db, hostID)
+	createInviteCode(t, db)
 
 	r := createRouter(db, handler)
 
@@ -251,5 +225,60 @@ func TestAuthHandler_Me(t *testing.T) {
 
 	if response.Username != "testuser" {
 		t.Errorf("Expected username testuser, got %s", response.Username)
+	}
+}
+
+func TestRegisterValidation(t *testing.T) {
+	db := setupTestDB(t)
+	createInviteCode(t, db) // by host, host@example.com
+	r := createRouter(db, NewAuthHandler(db, "test-secret", time.Hour))
+	for _, tt := range []struct {
+		username, email, password string
+		want                      int
+	}{
+		{"Host", "a@example.com", "password123", http.StatusConflict},
+		{"host ", "a@example.com", "password123", http.StatusBadRequest},
+		{"h\u043est", "a@example.com", "password123", http.StatusBadRequest}, // a Cyrillic o
+		{"someone", "HOST@example.com", "password123", http.StatusConflict},
+		{"someone", "a@example.com", strings.Repeat("a", 73), http.StatusBadRequest},
+		{"someone", "A@Example.com", strings.Repeat("a", 72), http.StatusCreated},
+	} {
+		body, _ := json.Marshal(map[string]string{"username": tt.username, "email": tt.email, "password": tt.password, "code": "test-invite-code"})
+		if w := send(r, http.MethodPost, "/api/auth/register", string(body)); w.Code != tt.want {
+			t.Errorf("%s %s: got %d %s, want %d", tt.username, tt.email, w.Code, w.Body, tt.want)
+		}
+	}
+	if w := send(r, http.MethodPost, "/api/auth/login", `{"username":"SOMEONE","password":"`+strings.Repeat("a", 72)+`"}`); w.Code != http.StatusOK {
+		t.Errorf("login in another case: got %d, want 200", w.Code)
+	}
+}
+
+// The frontend signs out on a 401, so a database problem must not cause one.
+func TestDatabaseProblemIsNot401(t *testing.T) {
+	db := setupTestDB(t)
+	user := createTestUser(t, db)
+	r := createRouter(db, NewAuthHandler(db, "test-secret", time.Hour))
+	auth := middleware.NewAuthMiddleware(db, "test-secret", time.Hour)
+	r.GET("/protected", auth.JWTAuth(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	token, err := jwt.NewTokenGenerator("test-secret", time.Hour).GenerateToken(user.ID, user.Username, user.Role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("protected route: got %d, want %d", w.Code, want)
+		}
+	}
+	check(http.StatusOK)
+	sqlDB, _ := db.DB()
+	sqlDB.Close()
+	check(http.StatusInternalServerError)
+	if w := send(r, http.MethodPost, "/api/auth/login", `{"username":"testuser","password":"testpassword"}`); w.Code != http.StatusInternalServerError {
+		t.Errorf("login: got %d, want 500", w.Code)
 	}
 }

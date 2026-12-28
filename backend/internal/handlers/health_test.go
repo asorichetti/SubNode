@@ -11,7 +11,7 @@ import (
 
 func TestHealthHandler_Health(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := NewHealthHandler("1.0.0")
+	handler := NewHealthHandler(nil, "1.0.0")
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -39,7 +39,7 @@ func TestHealthHandler_Health(t *testing.T) {
 
 func TestHealthHandler_Ready(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := NewHealthHandler("1.0.0")
+	handler := NewHealthHandler(setupTestDB(t), "1.0.0")
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

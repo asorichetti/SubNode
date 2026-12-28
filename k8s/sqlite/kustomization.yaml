@@ -1,0 +1,20 @@
+# SubNode with its data in an SQLite file. See docs/KUBERNETES.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: subnode
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: subnode
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - backend.yaml
+  - frontend.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+# Point these at your registry, with a fixed tag.
+images:
+  - name: subnode-backend
+    newTag: latest
+  - name: subnode-frontend
+    newTag: latest

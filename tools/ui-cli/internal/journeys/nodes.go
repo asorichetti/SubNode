@@ -29,7 +29,7 @@ func init() {
 		Run: func(ctx *Context) error {
 			return steps(
 				func() error { return ctx.Goto("/node/welcome") },
-				func() error { return ctx.visible(testID("node-posts-list") + " :text-is('Welcome to SubNode!')") },
+				ctx.findWelcomePost,
 			)
 		},
 	})
@@ -56,6 +56,21 @@ func init() {
 		Run: func(ctx *Context) error {
 			return steps(
 				func() error { return ctx.Goto("/post/nonexistent-id") },
+				func() error { return ctx.visible(testID("common-not-found")) },
+			)
+		},
+	})
+
+	Register(Journey{
+		Name:         "node-malformed-link",
+		Suite:        "nodes",
+		Desc:         "Links with special characters show not found",
+		ExpectStatus: []int{http.StatusNotFound},
+		Run: func(ctx *Context) error {
+			return steps(
+				func() error { return ctx.Goto("/node/%3F") },
+				func() error { return ctx.visible(testID("common-not-found")) },
+				func() error { return ctx.Goto("/node/welcome%3Fx") },
 				func() error { return ctx.visible(testID("common-not-found")) },
 			)
 		},

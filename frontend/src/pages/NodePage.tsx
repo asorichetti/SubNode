@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { apiService, Node, Post } from '../services/api'
+import { apiService, Node, Post, POSTS_PER_PAGE } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
+import LoadError from '../components/LoadError'
 
 const NodePage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>()
@@ -11,10 +12,13 @@ const NodePage: React.FC = () => {
   const [node, setNode] = useState<Node | null>(null)
   const [posts, setPosts] = useState<Post[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [page, setPage] = useState(1)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
 
   useEffect(() => {
     if (!slug) return
-    
     const fetchData = async () => {
       try {
         const [nodeData, postsData] = await Promise.all([
@@ -23,8 +27,9 @@ const NodePage: React.FC = () => {
         ])
         setNode(nodeData)
         setPosts(postsData)
+        setHasMore(postsData.length === POSTS_PER_PAGE)
       } catch (err: any) {
-        addToast(err.message || 'Failed to load node', 'error')
+        if (err.status !== 404) setError(err.message || 'Failed to load node')
       } finally {
         setLoading(false)
       }
@@ -32,6 +37,22 @@ const NodePage: React.FC = () => {
 
     fetchData()
   }, [slug])
+
+  const loadMore = async () => {
+    if (!node) return
+    setLoadingMore(true)
+    try {
+      const more = await apiService.getPosts(node.slug, page + 1)
+      // Newer posts push others onto the next page, which would repeat them
+      setPosts(prev => [...prev, ...more.filter(post => !prev.some(p => p.id === post.id))])
+      setPage(page + 1)
+      setHasMore(more.length === POSTS_PER_PAGE)
+    } catch (err: any) {
+      addToast(err.message || 'Failed to load posts', 'error')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   if (loading) {
     return (
@@ -46,11 +67,13 @@ const NodePage: React.FC = () => {
     )
   }
 
+  if (error) return <LoadError message={error} />
+
   if (!node) {
     return (
       <div data-testid="common-not-found" className="text-center py-12">
         <h2 className="text-2xl font-bold text-red-400 mb-2">Node Not Found</h2>
-        <p className="text-[#8b929a]">The node you\'re looking for doesn\'t exist.</p>
+        <p className="text-[#8b929a]">The node you're looking for doesn't exist.</p>
         <Link to="/" className="inline-block mt-4 text-orange-400 hover:text-orange-300">
           ← Back to Home
         </Link>
@@ -122,6 +145,16 @@ const NodePage: React.FC = () => {
               </div>
             </Link>
           ))}
+          {hasMore && (
+            <button
+              data-testid="node-load-more"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="w-full py-2 text-orange-400 hover:text-orange-300 disabled:opacity-50"
+            >
+              {loadingMore ? 'Loading...' : 'Load more posts'}
+            </button>
+          )}
         </div>
       )}
 

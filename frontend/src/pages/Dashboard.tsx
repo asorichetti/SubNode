@@ -2,22 +2,29 @@ import React, { useEffect, useState } from 'react'
 import { apiService, InviteCode } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
+import LoadError from '../components/LoadError'
+
+const isExpired = (invite: InviteCode) =>
+  !!invite.expires_at && new Date(invite.expires_at) <= new Date()
 
 const Dashboard: React.FC = () => {
   const { user } = useAuth()
+  const isAdmin = user?.role === 'admin' // the API lets nobody else manage invites
   const { addToast } = useToast()
   const [invites, setInvites] = useState<InviteCode[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [showCreateInvite, setShowCreateInvite] = useState(false)
   const [maxUses, setMaxUses] = useState(1)
   const [role, setRole] = useState<'member' | 'moderator'>('member')
 
   useEffect(() => {
+    if (!isAdmin) return
     apiService.getInvites()
       .then(setInvites)
-      .catch((err) => addToast(err.message || 'Failed to load invites', 'error'))
+      .catch((err) => setError(err.message || 'Failed to load invites'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [isAdmin])
 
   const handleCreateInvite = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -27,7 +34,7 @@ const Dashboard: React.FC = () => {
         max_uses: maxUses,
         role,
       })
-      setInvites([newInvite, ...invites])
+      setInvites(prev => [newInvite, ...prev])
       setShowCreateInvite(false)
       addToast(`Invite code created: ${newInvite.code}`, 'success')
     } catch (err: any) {
@@ -38,16 +45,20 @@ const Dashboard: React.FC = () => {
   const handleRevoke = async (id: string) => {
     try {
       await apiService.revokeInvite(id)
-      setInvites(invites.filter(i => i.id !== id))
+      setInvites(prev => prev.filter(i => i.id !== id))
       addToast('Invite revoked', 'info')
     } catch (err: any) {
       addToast(err.message || 'Failed to revoke invite', 'error')
     }
   }
 
-  const copyToClipboard = (code: string) => {
-    navigator.clipboard.writeText(code)
-    addToast('Copied to clipboard!', 'success')
+  const copyToClipboard = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code) // missing on plain HTTP sites
+      addToast('Copied to clipboard!', 'success')
+    } catch {
+      addToast('Your browser blocked copying. Select the code instead.', 'error')
+    }
   }
 
   return (
@@ -59,6 +70,9 @@ const Dashboard: React.FC = () => {
         </p>
       </div>
 
+      {isAdmin && error && <LoadError message={error} />}
+
+      {isAdmin && !error && <>
       {/* Invite Codes Section */}
       <div className="bg-[#1a1f2b] rounded-lg p-6 border border-[#373e4a]">
         <div className="flex items-center justify-between mb-4">
@@ -127,7 +141,7 @@ const Dashboard: React.FC = () => {
                     {invite.code}
                   </code>
                   <div className="text-sm text-[#8b929a] mt-1">
-                    Uses: {invite.uses}/{invite.max_uses} • {invite.role}
+                    Uses: {invite.uses}/{invite.max_uses} • {invite.role}{isExpired(invite) && ' • expired'}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -159,7 +173,7 @@ const Dashboard: React.FC = () => {
         <div className="bg-[#1a1f2b] rounded-lg p-6 border border-[#373e4a]">
           <h3 className="text-[#8b929a] text-sm mb-2">Active Invites</h3>
           <p className="text-3xl font-bold">
-            {invites.filter(i => i.uses < i.max_uses).length}
+            {invites.filter(i => i.uses < i.max_uses && !isExpired(i)).length}
           </p>
         </div>
         <div className="bg-[#1a1f2b] rounded-lg p-6 border border-[#373e4a]">
@@ -169,6 +183,7 @@ const Dashboard: React.FC = () => {
           </p>
         </div>
       </div>
+      </>}
     </div>
   )
 }

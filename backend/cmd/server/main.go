@@ -1,8 +1,13 @@
 package main
 
 import (
-	"fmt"
+	"context"
+	"errors"
 	"log"
+	"net"
+	"net/http"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -60,6 +65,15 @@ func main() {
 		log.Fatalf("Failed to seed database: %v", err)
 	}
 	log.Println("Database seeded")
+	if cfg.Server.Mode == "release" {
+		n, err := database.ReplaceDefaultPassword(db, adminPassword)
+		if err != nil {
+			log.Fatalf("Failed to check for the default admin password: %v", err)
+		}
+		if n > 0 {
+			log.Printf("Replaced the default password of %d admin account(s) with ADMIN_PASSWORD", n)
+		}
+	}
 
 	// Initialize middleware with JWT
 	tokenExpiry := time.Duration(cfg.Auth.TokenExpiry) * time.Minute
@@ -81,10 +95,39 @@ func main() {
 	}
 
 	// Start server
-	addr := fmt.Sprintf(":%s", cfg.Server.Port)
+	addr := net.JoinHostPort(cfg.Server.Host, cfg.Server.Port)
 	log.Printf("Server starting on %s (mode: %s)", addr, cfg.Server.Mode)
 
-	if err := router.Run(addr); err != nil {
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+
+	// On a stop signal, finish the requests in progress
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-ctx.Done()
+		stop() // a second signal stops the server at once
+		log.Println("Shutting down")
+		timeout, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := server.Shutdown(timeout); err != nil {
+			log.Printf("Shutdown: %v", err)
+		}
+	}()
+
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("Failed to start server: %v", err)
+	}
+	<-stopped
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.Close()
 	}
 }

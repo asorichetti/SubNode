@@ -25,9 +25,16 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 	// Add middleware
 	r.Use(gin.Recovery())
 	r.Use(middleware.RequestID())
+	r.Use(middleware.BodyLimit(1 << 20)) // 1 MiB
 	if len(corsOrigins) > 0 {
 		r.Use(middleware.CORS(corsOrigins))
 	}
+
+	// Health checks. These come before the rate limiter, which would otherwise
+	// make Kubernetes take a healthy pod out of service.
+	healthHandler := handlers.NewHealthHandler(db, "1.0.0")
+	r.GET("/health", healthHandler.Health)
+	r.GET("/ready", healthHandler.Ready)
 
 	// Initialize rate limiter
 	var rateLimiter *middleware.RateLimiter
@@ -40,7 +47,6 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 	inviteHandler := &handlers.InviteHandler{DB: db}
 	nodeHandler := &handlers.NodeHandler{DB: db}
 	postHandler := &handlers.PostHandler{DB: db}
-	healthHandler := handlers.NewHealthHandler("1.0.0")
 
 	// Public routes
 	api := r.Group("/api")
@@ -72,7 +78,7 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 		protected.GET("/auth/me", authHandler.Me)
 		protected.POST("/auth/logout", authHandler.Logout)
 
-		// Invite routes (admin/mod only)
+		// Invite routes (admin only: they can create moderators)
 		invites := protected.Group("/invites")
 		invites.Use(authMiddleware.RequireAdmin())
 		{
@@ -97,10 +103,6 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 		protected.POST("/posts/:id/vote", postHandler.VotePost)
 		protected.DELETE("/posts/:id", postHandler.DeletePost)
 	}
-
-	// Health check
-	r.GET("/health", healthHandler.Health)
-	r.GET("/ready", healthHandler.Ready)
 
 	return r, nil
 }

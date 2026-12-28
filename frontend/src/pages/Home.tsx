@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiService, Node } from '../services/api'
-import { useToast } from '../components/Toast'
+import LoadError from '../components/LoadError'
 
 const Home: React.FC = () => {
-  const { addToast } = useToast()
   const [nodes, setNodes] = useState<Node[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     apiService.getNodes()
       .then(setNodes)
-      .catch((err) => addToast(err.message || 'Failed to load nodes', 'error'))
+      .catch((err) => setError(err.message || 'Failed to load nodes'))
       .finally(() => setLoading(false))
   }, [])
 
@@ -41,6 +41,8 @@ const Home: React.FC = () => {
               </div>
             ))}
           </div>
+        ) : error ? (
+          <LoadError message={error} />
         ) : nodes.length === 0 ? (
           <div data-testid="home-node-card" className="text-center py-12 text-[#8b929a]">
             <p>No nodes available yet.</p>

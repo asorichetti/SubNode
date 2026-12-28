@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,16 +16,6 @@ import (
 
 	"github.com/asorichetti/subnode/backend/internal/models"
 )
-
-// singleConn makes goroutines share one in-memory database.
-func singleConn(t *testing.T, db *gorm.DB) {
-	t.Helper()
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-}
 
 func send(r http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -57,8 +48,7 @@ func asUser(id uuid.UUID, role models.UserRole) gin.HandlerFunc {
 
 func TestRegisterConcurrentInviteUse(t *testing.T) {
 	db := setupTestDB(t)
-	singleConn(t, db)
-	createInviteCode(t, db, uuid.New()) // allows 5 uses
+	createInviteCode(t, db) // allows 5 uses
 	r := createRouter(db, NewAuthHandler(db, "test-secret", time.Hour))
 
 	codes := make([]int, 12)
@@ -85,10 +75,8 @@ func TestRegisterConcurrentInviteUse(t *testing.T) {
 // A signup that fails must give its invite use back.
 func TestRegisterFailureKeepsInvite(t *testing.T) {
 	db := setupTestDB(t)
-	createInviteCode(t, db, uuid.New())
-	if err := db.Exec(`CREATE TRIGGER no_users BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'no'); END`).Error; err != nil {
-		t.Fatal(err)
-	}
+	createInviteCode(t, db)
+	failWrites(t, db, "users")
 	r := createRouter(db, NewAuthHandler(db, "test-secret", time.Hour))
 
 	w := send(r, http.MethodPost, "/api/auth/register", `{"username":"newuser","email":"n@example.com","password":"password123","code":"test-invite-code"}`)
@@ -102,11 +90,21 @@ func TestRegisterFailureKeepsInvite(t *testing.T) {
 	}
 }
 
+// failWrites makes inserts into a table fail from now on.
+func failWrites(t *testing.T, db *gorm.DB, table string) {
+	t.Helper()
+	if err := db.Callback().Create().Before("gorm:create").Register("fail_"+table, func(tx *gorm.DB) {
+		if tx.Statement.Table == table {
+			tx.AddError(errors.New("test failure"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPostsHideAuthorEmail(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := setupTestDB(t)
-	// GetPost loads comments, which setupTestDB has no table for.
-	db.Exec("CREATE TABLE comments (id TEXT, post_id TEXT, author_id TEXT, parent_id TEXT, body TEXT, vote_count INTEGER, created_at DATETIME, updated_at DATETIME, deleted_at DATETIME)")
 	authorID, postID := seedPost(t, db)
 	h := &PostHandler{DB: db}
 	r := gin.New()

@@ -21,6 +21,12 @@ const BrokenPage: React.FC = () => {
     if (main) {
       (main as HTMLElement).style.display = 'none'
     }
+
+    // The layout stays when the user moves on, so repair it
+    return () => {
+      marker?.setAttribute('data-testid', 'page-content')
+      if (main) main.style.display = ''
+    }
   }, [])
 
   return (

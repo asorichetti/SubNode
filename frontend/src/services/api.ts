@@ -1,6 +1,5 @@
 import axios from 'axios'
-
-const API_URL = '/api'
+import { authService } from './auth'
 
 // Custom error class for API errors
 export class ApiError extends Error {
@@ -29,6 +28,7 @@ export interface Node {
 export interface Post {
   id: string
   node_id: string
+  node_slug: string
   author_id: string
   title: string
   body: string
@@ -39,6 +39,7 @@ export interface Post {
     username: string
     role: string
   }
+  tags: string[]
   created_at: string
   updated_at: string
 }
@@ -53,13 +54,11 @@ export interface InviteCode {
   created_at: string
 }
 
+export const POSTS_PER_PAGE = 20
+
 class ApiService {
   private getApi() {
-    const token = localStorage.getItem('token')
-    return axios.create({
-      baseURL: API_URL,
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
+    return authService.getApi()
   }
 
   private async request<T>(fn: () => Promise<any>): Promise<T> {
@@ -82,7 +81,7 @@ class ApiService {
   }
 
   async getNode(slug: string): Promise<Node> {
-    return this.request<Node>(() => this.getApi().get(`/nodes/${slug}`))
+    return this.request<Node>(() => this.getApi().get(`/nodes/${encodeURIComponent(slug)}`))
   }
 
   async createNode(data: { name: string; description?: string; rules?: string }): Promise<Node> {
@@ -90,20 +89,21 @@ class ApiService {
   }
 
   // Posts
-  async getPosts(slug: string, page = 1, limit = 20): Promise<Post[]> {
-    return this.request<Post[]>(() => this.getApi().get(`/nodes/${slug}/posts?page=${page}&limit=${limit}`))
+  async getPosts(slug: string, page = 1, limit = POSTS_PER_PAGE): Promise<Post[]> {
+    return this.request<Post[]>(() => this.getApi().get(`/nodes/${encodeURIComponent(slug)}/posts?page=${page}&limit=${limit}`))
   }
 
   async getPost(id: string): Promise<Post> {
-    return this.request<Post>(() => this.getApi().get(`/posts/${id}`))
+    return this.request<Post>(() => this.getApi().get(`/posts/${encodeURIComponent(id)}`))
   }
 
   async createPost(slug: string, data: { title: string; body?: string; url?: string; tags?: string[] }): Promise<Post> {
-    return this.request<Post>(() => this.getApi().post(`/nodes/${slug}/posts`, data))
+    return this.request<Post>(() => this.getApi().post(`/nodes/${encodeURIComponent(slug)}/posts`, data))
   }
 
-  async votePost(id: string, vote: 'up' | 'down'): Promise<void> {
-    return this.request<void>(() => this.getApi().post(`/posts/${id}/vote`, { vote }))
+  // Repeating a vote removes it
+  async votePost(id: string, vote: 'up' | 'down'): Promise<{ vote_count: number }> {
+    return this.request<{ vote_count: number }>(() => this.getApi().post(`/posts/${encodeURIComponent(id)}/vote`, { vote }))
   }
 
   // Invites
@@ -116,7 +116,7 @@ class ApiService {
   }
 
   async revokeInvite(id: string): Promise<void> {
-    return this.request<void>(() => this.getApi().delete(`/invites/${id}`))
+    return this.request<void>(() => this.getApi().delete(`/invites/${encodeURIComponent(id)}`))
   }
 }
 

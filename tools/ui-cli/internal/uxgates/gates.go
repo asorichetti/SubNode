@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -31,16 +32,16 @@ func (m Mode) String() string {
 }
 
 // ParseMode parses a mode from string
-func ParseMode(s string) Mode {
+func ParseMode(s string) (Mode, error) {
 	switch s {
 	case "off":
-		return ModeOff
+		return ModeOff, nil
 	case "warn":
-		return ModeWarn
+		return ModeWarn, nil
 	case "fail":
-		return ModeFail
+		return ModeFail, nil
 	default:
-		return ModeWarn
+		return ModeOff, fmt.Errorf("unknown gate mode %q: use off, warn or fail", s)
 	}
 }
 
@@ -123,8 +124,7 @@ func (r *Recorder) WriteJSON(dir string) (string, error) {
 
 // writeFile writes data to a file
 func writeFile(path string, data []byte) error {
-	dir := fmt.Sprintf("%s", path[:len(path)-len(path[len(path)-1:])])
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
 	return os.WriteFile(path, data, 0644)

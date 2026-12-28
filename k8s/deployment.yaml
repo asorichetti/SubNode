@@ -1,19 +1,10 @@
+# Create the subnode-db and subnode-secrets secrets first: see
+# docs/KUBERNETES.md. They aren't in this file, because applying it again would
+# replace yours.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: subnode
----
-# PostgreSQL Secret (create before deploying)
-apiVersion: v1
-kind: Secret
-metadata:
-  name: subnode-db
-  namespace: subnode
-type: Opaque
-stringData:
-  POSTGRES_USER: subnode
-  POSTGRES_PASSWORD: change-me-in-production
-  POSTGRES_DB: subnode
 ---
 # PostgreSQL Deployment
 apiVersion: apps/v1
@@ -23,6 +14,9 @@ metadata:
   namespace: subnode
 spec:
   replicas: 1
+  # Two servers must never share the volume, so stop the old one first
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: postgres
@@ -34,11 +28,23 @@ spec:
       containers:
         - name: postgres
           image: postgres:15-alpine
+          # initdb refuses a volume whose root holds lost+found, so new databases
+          # go in a subdirectory. Older ones are in the root and stay there.
+          command:
+            - sh
+            - -c
+            - |
+              [ -s "$PGDATA/PG_VERSION" ] || export PGDATA="$PGDATA/pgdata"
+              exec docker-entrypoint.sh postgres
           ports:
             - containerPort: 5432
           envFrom:
             - secretRef:
                 name: subnode-db
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER"']
+            periodSeconds: 5
           volumeMounts:
             - name: postgres-data
               mountPath: /var/lib/postgresql/data
@@ -125,10 +131,24 @@ spec:
                   name: subnode-db
                   key: POSTGRES_PASSWORD
             - name: JWT_SECRET
-              value: "change-me-in-production"
-            # Debug mode permits the default admin/admin seed for local clusters
+              valueFrom:
+                secretKeyRef:
+                  name: subnode-secrets
+                  key: JWT_SECRET
+            - name: ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: subnode-secrets
+                  key: ADMIN_USERNAME
+                  # Optional: the server defaults to "admin"
+                  optional: true
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: subnode-secrets
+                  key: ADMIN_PASSWORD
             - name: SERVER_MODE
-              value: "debug"
+              value: "release"
             # Replace with your pod network. It must cover the frontend and ingress
             # controller pods, or all clients share one rate limit.
             - name: TRUSTED_PROXIES
@@ -140,6 +160,18 @@ spec:
             limits:
               memory: "256Mi"
               cpu: "500m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
 ---
 # Backend Service
 apiVersion: v1
@@ -192,30 +224,11 @@ metadata:
   namespace: subnode
 spec:
   type: NodePort
+  # Keeps the client's IP, which the rate limit is based on
+  externalTrafficPolicy: Local
   selector:
     app: frontend
   ports:
     - port: 80
       targetPort: 80
       nodePort: 30080
----
-# Ingress (optional, for production)
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: subnode
-  namespace: subnode
-  annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
-spec:
-  rules:
-    - host: subnode.local
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: frontend
-                port:
-                  number: 80

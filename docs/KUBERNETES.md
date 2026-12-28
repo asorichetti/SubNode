@@ -33,10 +33,10 @@ kubectl create namespace subnode
 kubectl create secret generic subnode-db \
   --namespace=subnode \
   --from-literal=POSTGRES_USER=subnode \
-  --from-literal=POSTGRES_PASSWORD=change-me-in-production \
+  --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
   --from-literal=POSTGRES_DB=subnode
 
-# Create JWT secret
+# Create JWT secret and admin account
 kubectl create secret generic subnode-secrets \
   --namespace=subnode \
   --from-literal=JWT_SECRET="$(openssl rand -base64 48)" \
@@ -47,15 +47,19 @@ kubectl create secret generic subnode-secrets \
 > The server refuses to start in release mode (`SERVER_MODE=release`, the
 > default) unless `JWT_SECRET` has at least 32 characters and
 > `ADMIN_PASSWORD` is set to a non-default value. The admin credentials are
-> only used for the initial seed (first boot on an empty
-> database).
+> used for the initial seed (first boot on an empty database). If an existing
+> admin still has the development password `admin`, it is replaced with
+> `ADMIN_PASSWORD`.
+
+The manifests don't contain these secrets, so applying them again keeps yours.
 
 ### 3. Set the trusted proxies
 
 Set `TRUSTED_PROXIES` in the manifest to your cluster's pod network. The
 backend only believes `X-Forwarded-For` from those addresses. If it doesn't
 cover the frontend and ingress controller pods, all clients share one rate
-limit.
+limit. Requests to the NodePort must come straight from the clients: an address in
+`TRUSTED_PROXIES` in front of it would let them choose the IP they are limited by.
 
 ### 4. Deploy
 
@@ -71,15 +75,17 @@ kubectl get services -n subnode
 ### 5. Access the Application
 
 ```bash
-# For NodePort (local dev)
 minikube service frontend -n subnode
-
-# For Ingress (production)
-# Add entry to /etc/hosts:
-# <cluster-ip> subnode.example.com
 ```
 
+The NodePort (30080) only answers on nodes that run a frontend pod. That way the
+backend sees the clients' own IPs.
+
 ## Production Deployment
+
+First follow the Quick Start up to and including step 4, with your own images.
+`k8s/deployment.yaml` has the database, the services and the namespace, and
+`k8s/deployment.prod.yaml` changes the rest for production.
 
 ### 1. Configure TLS
 
@@ -94,17 +100,68 @@ kubectl create secret tls subnode-tls \
   --cert=tls.crt
 ```
 
-### 2. Deploy Production Manifest
+### 2. Set the domain
+
+Replace `subnode.example.com` in `k8s/deployment.prod.yaml`. Don't add a rewrite
+annotation: the frontend needs the original paths.
+
+### 3. Deploy the production manifest
 
 ```bash
 kubectl apply -f k8s/deployment.prod.yaml
 ```
 
-### 3. Configure Ingress
+## SQLite Deployment
 
-Update `k8s/deployment.prod.yaml` with your domain and TLS certificate.
+`k8s/sqlite` runs SubNode without a database server: one backend with its data in
+an SQLite file on a persistent volume. It suits small instances. The backend
+can't be scaled up, and each update of it causes a few seconds of downtime.
+
+The pods run without root and with read-only filesystems.
+
+### 1. Adjust the manifests
+
+- `kustomization.yaml`: your image registry and tags
+- `ingress.yaml`: your domain, and `ingressClassName` if the cluster has no default
+- `networkpolicy.yaml`: the namespace of your ingress controller
+- `backend.yaml`: `TRUSTED_PROXIES`, set to your pod network
+- `pvc.yaml`: a `storageClassName` on local or block storage if the default is a
+  network filesystem such as NFS, where SQLite's write-ahead log doesn't work
+
+### 2. Create the namespace and secrets
+
+```bash
+kubectl apply -f k8s/sqlite/namespace.yaml
+
+kubectl create secret generic subnode-secrets \
+  --namespace=subnode \
+  --from-literal=JWT_SECRET="$(openssl rand -base64 48)" \
+  --from-literal=ADMIN_PASSWORD=choose-a-password
+
+kubectl create secret tls subnode-tls \
+  --namespace=subnode --key=tls.key --cert=tls.crt
+```
+
+### 3. Deploy
+
+```bash
+kubectl apply -k k8s/sqlite
+kubectl rollout status deployment/backend -n subnode
+```
+
+### Backups
+
+Take a volume snapshot if your storage supports it. Otherwise stop the backend
+(`kubectl scale deployment backend -n subnode --replicas=0`) and copy every
+`subnode.db*` file. Recent writes can be in `subnode.db-wal`, so `subnode.db` on
+its own is not a complete backup.
+
+`kubectl delete -k k8s/sqlite` deletes the volume claim too, and usually the data
+with it.
 
 ## Scaling
+
+This applies to the PostgreSQL deployments. With SQLite, scale only the frontend.
 
 ```bash
 # Scale backend

@@ -51,16 +51,13 @@ func New(headless bool) (*Browser, error) {
 
 // NewPage creates a new page with the given viewport and color scheme
 func (b *Browser) NewPage(viewport playwright.Size, colorScheme string) (playwright.Page, error) {
-	ctxOpts := []playwright.BrowserNewContextOptions{
-		{Viewport: &viewport},
-	}
-
+	opts := playwright.BrowserNewContextOptions{Viewport: &viewport}
 	if colorScheme != "" {
 		cs := playwright.ColorScheme(colorScheme)
-		ctxOpts = append(ctxOpts, playwright.BrowserNewContextOptions{ColorScheme: &cs})
+		opts.ColorScheme = &cs
 	}
 
-	context, err := b.browser.NewContext(ctxOpts...)
+	context, err := b.browser.NewContext(opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create context: %w", err)
 	}

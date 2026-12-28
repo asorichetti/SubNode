@@ -8,8 +8,8 @@ SubNode brings the best of Reddit-style threading and Lobsters-style technical c
 
 ## ✨ Key Features
 
-- **Reddit-style**: Sub-nodes (subreddits), posts, comments, upvotes/downvotes
-- **Lobsters-inspired**: Tag-based discovery, clean minimal UI, community moderation
+- **Reddit-style**: Sub-nodes (subreddits), posts, upvotes/downvotes (comments are planned)
+- **Lobsters-inspired**: Tagged posts, clean minimal UI
 - **Invite-only**: Host generates invite codes; only invited users can join
 - **Self-hosted**: Runs on your local Kubernetes cluster (or even a single machine)
 - **Lightweight**: Minimal resource footprint, easy to maintain
@@ -36,13 +36,11 @@ SubNode brings the best of Reddit-style threading and Lobsters-style technical c
 ### Docker Compose (Recommended for Local Dev)
 
 ```bash
-cd compose
-cp .env.example .env  # Edit with your configuration
-docker-compose up --build
-
-# Or use Makefile
 make dev
 ```
+
+Open http://localhost:3000 and log in as `admin`/`admin`. For production, see
+[Docker Deployment](docs/DOCKER.md).
 
 ### Kubernetes
 
@@ -51,6 +49,8 @@ make dev
 minikube start
 eval $(minikube docker-env)
 make build-all
+
+# Create the namespace and secrets: see docs/KUBERNETES.md, step 2
 
 # Deploy
 kubectl apply -f k8s/deployment.yaml
@@ -72,26 +72,22 @@ minikube service frontend -n subnode
 SubNode/
 ├── backend/          # Go API server
 │   ├── cmd/          # Entry points
-│   ├── internal/     # Business logic
-│   ├── pkg/          # Shared packages
-│   └── migrations/   # Database migrations
+│   └── internal/     # Business logic, including database migrations
 ├── frontend/         # React + TypeScript UI
-│   ├── src/
-│   └── public/
-├── k8s/              # Kubernetes manifests / Helm chart
-│   ├── helm/
-│   └── manifests/
+│   └── src/
+├── k8s/              # Kubernetes manifests
+│   └── sqlite/       # Deployment without a database server
 ├── docs/             # Documentation
-└── compose/          # Docker Compose for local dev
+├── tools/ui-cli/     # Browser tests
+└── compose/          # Docker Compose
 ```
 
 ## 🛠️ Tech Stack
 
 - **Backend**: Go (Gin framework)
 - **Frontend**: React + TypeScript + Tailwind CSS
-- **Database**: PostgreSQL
-- **Cache**: Redis (optional)
-- **Deployment**: Kubernetes (Helm)
+- **Database**: PostgreSQL or SQLite
+- **Deployment**: Docker Compose or Kubernetes
 - **Auth**: JWT + Invite code system
 
 ## 🔑 Invite System

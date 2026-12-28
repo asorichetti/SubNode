@@ -7,12 +7,12 @@ dev: ## Start local development with docker-compose
 	cd compose && docker-compose up --build
 
 dev-backend: ## Start backend only (with SQLite for quick testing)
-	cd backend && go run ./cmd/server
+	cd backend && SERVER_HOST=127.0.0.1 SERVER_MODE=debug DB_DRIVER=sqlite go run ./cmd/server
 
 dev-frontend: ## Start frontend dev server
 	cd frontend && npm install && npm run dev
 
-backend: ## Build and run backend
+backend: ## Build and run backend (configure it in backend/.env)
 	cd backend && go build -o ../bin/subnode ./cmd/server && ../bin/subnode
 
 frontend-build: ## Build frontend for production
@@ -38,15 +38,17 @@ test: ## Run tests
 
 lint: ## Run linters
 	cd backend && golangci-lint run
-	cd frontend && npm run lint
+	cd frontend && npx tsc --noEmit
 
 build-all: ## Build both backend and frontend images
 	docker build -t subnode-backend:latest -f backend/Dockerfile backend
 	docker build -t subnode-frontend:latest -f frontend/Dockerfile frontend
 
-push-all: build-all ## Build and push images
-	docker push subnode-backend:latest
-	docker push subnode-frontend:latest
+push-all: build-all ## Build and push images: make push-all REGISTRY=ghcr.io/you
+	@test -n "$(REGISTRY)" || { echo "set REGISTRY, for example REGISTRY=ghcr.io/you"; exit 1; }
+	for image in subnode-backend subnode-frontend; do \
+		docker tag $$image:latest $(REGISTRY)/$$image:latest && docker push $(REGISTRY)/$$image:latest || exit 1; \
+	done
 
 clean: ## Clean build artifacts
 	rm -rf bin/

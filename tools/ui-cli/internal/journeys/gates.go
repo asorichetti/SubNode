@@ -1,14 +1,16 @@
 package journeys
 
 import (
+	"fmt"
+
 	"subnode-ui-cli/internal/uxgates"
 )
 
 func init() {
 	Register(Journey{
-		Name: "gate-pagestate-fires",
+		Name:  "gate-pagestate-fires",
 		Suite: "gates",
-		Desc: "Proves pagestate gate fires on broken page",
+		Desc:  "Proves pagestate gate fires on broken page",
 		Run: func(ctx *Context) error {
 			// Navigate directly to broken page (bypassing gotoAndGates)
 			_, err := ctx.Page.Goto(ctx.BaseURL + "/broken")
@@ -38,44 +40,38 @@ func init() {
 	})
 
 	Register(Journey{
-		Name: "gate-all-fires",
+		Name:  "gate-all-fires",
 		Suite: "gates",
-		Desc: "Proves all gates fire when page is broken",
+		Desc:  "Proves all gates fire when page is broken",
 		Run: func(ctx *Context) error {
 			// Navigate directly to broken page (bypassing gotoAndGates)
-			_, err := ctx.Page.Goto(ctx.BaseURL + "/broken")
-			if err != nil {
+			if _, err := ctx.Page.Goto(ctx.BaseURL + "/broken"); err != nil {
+				return err
+			}
+			// The page has no content marker, logs an error and makes a request
+			// that fails. Break what the other gates check too.
+			if _, err := ctx.Page.Evaluate(`() => {
+				document.body.style.margin = "8px";
+				document.body.appendChild(document.createElement("button"));
+			}`); err != nil {
 				return err
 			}
 
-			// Wait for page to load and JS to execute
-			ctx.Page.WaitForTimeout(1000)
-
-			// Replace ctx.Gates with a fresh recorder to avoid journey runner gate check
-			ctx.Gates = uxgates.NewRecorder(uxgates.ModeOff)
-
-			// Run all gates
-			uxgates.RunPageState(ctx.Page, ctx.Gates)
-			uxgates.RunRender(ctx.Page, ctx.Gates)
-			uxgates.RunA11y(ctx.Page, ctx.Gates)
-
-			// Verify at least one gate failed
-			results := ctx.Gates.Results()
-			if len(results) == 0 {
-				return errNoResults
+			// A fresh recorder, so that these failures don't fail the journey
+			gates := uxgates.NewRecorder(uxgates.ModeOff)
+			uxgates.RunPageState(ctx.Page, gates)
+			uxgates.RunRender(ctx.Page, gates)
+			uxgates.RunA11y(ctx.Page, gates)
+			uxgates.RunConsole(ctx.Page, ctx.Events, gates)
+			uxgates.RunNetwork(ctx.Page, ctx.Events, gates)
+			if n := len(gates.Results()); n != 5 {
+				return fmt.Errorf("got %d gate results, want 5", n)
 			}
-
-			failedCount := 0
-			for _, r := range results {
-				if !r.Pass {
-					failedCount++
+			for _, r := range gates.Results() {
+				if r.Pass || len(r.Findings) == 0 {
+					return fmt.Errorf("the %s gate passed on a broken page", r.Gate)
 				}
 			}
-
-			if failedCount == 0 {
-				return errGateShouldFail
-			}
-
 			return nil
 		},
 	})

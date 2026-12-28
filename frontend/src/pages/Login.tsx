@@ -1,10 +1,11 @@
 import React, { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
-import { Link } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 
 const Login: React.FC = () => {
-  const { login } = useAuth()
+  const { login, isAuthenticated } = useAuth()
+  const from = useLocation().state?.from ?? '/' // the page that needed a login
   const { addToast } = useToast()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -24,6 +25,8 @@ const Login: React.FC = () => {
       setIsLoading(false)
     }
   }
+
+  if (isAuthenticated) return <Navigate to={from} replace />
 
   return (
     <div className="max-w-md mx-auto mt-12">
