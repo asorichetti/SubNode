@@ -29,7 +29,7 @@ func init() {
 		Run: func(ctx *Context) error {
 			return steps(
 				func() error { return ctx.Goto("/node/welcome") },
-				func() error { return ctx.visible(testID("node-posts-list") + " :text-is('Welcome to SubNode!')") },
+				ctx.findWelcomePost,
 			)
 		},
 	})

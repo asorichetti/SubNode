@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -236,5 +237,49 @@ func TestCreateNodeNames(t *testing.T) {
 		if w := send(r, http.MethodPost, "/nodes", fmt.Sprintf(`{"name":%q}`, tt.name)); w.Code != tt.want {
 			t.Errorf("%q: got %d %s, want %d", tt.name, w.Code, w.Body, tt.want)
 		}
+	}
+}
+
+// Postgres rejects this text; SQLite stores it or finds nothing.
+func TestUnusualText(t *testing.T) {
+	db := setupTestDB(t)
+	userID, _ := seedPost(t, db)
+	r := contentRouter(db, userID)
+	for _, w := range []*httptest.ResponseRecorder{
+		send(r, http.MethodGet, "/nodes/%00/posts", ""),
+		send(r, http.MethodGet, "/nodes/%ff/posts", ""),
+		send(r, http.MethodPost, "/nodes/node/posts", `{"title":"a\u0000b"}`),
+		send(r, http.MethodPost, "/nodes", `{"name":"a\u0000b"}`),
+	} {
+		if w.Code >= 500 {
+			t.Errorf("got %d %s", w.Code, w.Body)
+		}
+	}
+}
+
+func TestPostWhileNodeIsDeleted(t *testing.T) {
+	db := setupTestDB(t)
+	userID, _ := seedPost(t, db)
+	r := contentRouter(db, userID)
+	for i := 0; i < 10; i++ {
+		slug := fmt.Sprint("n", i)
+		if err := db.Create(&models.Node{HostID: userID, Name: slug, Slug: slug}).Error; err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		run := func(method, path, body string) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if w := send(r, method, path, body); w.Code >= 500 {
+					t.Errorf("%s: got %d %s", method, w.Code, w.Body)
+				}
+			}()
+		}
+		for j := 0; j < 4; j++ {
+			run(http.MethodPost, "/nodes/"+slug+"/posts", `{"title":"x"}`)
+		}
+		run(http.MethodDelete, "/nodes/"+slug, "")
+		wg.Wait()
 	}
 }

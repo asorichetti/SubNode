@@ -118,13 +118,14 @@ func runJourney(j journeys.Journey) error {
 	browser.Attach(page, snapshots)
 
 	// Create recorder
-	recorder := uxgates.NewRecorder(uxgates.ParseMode(uxGates))
+	recorder := uxgates.NewRecorder(gateMode)
 
 	// Create context
 	ctx := &journeys.Context{
 		Page:    page,
 		BaseURL: GetBaseURL(),
 		Gates:   recorder,
+		Events:  snapshots,
 		Logf:    func(format string, args ...any) {},
 	}
 
@@ -151,12 +152,12 @@ func runJourney(j journeys.Journey) error {
 	uxgates.RunConsole(page, snapshots, recorder)
 	uxgates.RunNetwork(page, snapshots, recorder, j.ExpectStatus...)
 
-	if recorder.Failed() && uxGates != "off" {
+	if recorder.Failed() && gateMode != uxgates.ModeOff {
 		fmt.Fprintf(os.Stderr, "\n⚠️ Gate failures:\n")
 		for _, finding := range recorder.Findings() {
 			fmt.Fprintf(os.Stderr, "  - [%s] %s: %s\n", finding.Gate, finding.Severity, finding.Message)
 		}
-		if uxGates == "fail" {
+		if gateMode == uxgates.ModeFail {
 			return fmt.Errorf("journey %s failed: gate failures detected", j.Name)
 		}
 	}

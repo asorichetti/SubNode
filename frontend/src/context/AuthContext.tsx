@@ -26,15 +26,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     authService.onExpired = () => setUser(null)
-    if (!authService.getToken()) {
+    const token = authService.getToken()
+    if (!token) {
       setIsLoading(false)
       return
     }
     authService.getCurrentUser()
-      .then(setUser)
-      // Keep the token: if the server rejected it, onExpired has removed it, and
-      // otherwise the session is still good once the server answers again
-      .catch(() => setUser(null))
+      // Not if the user signed in meanwhile
+      .then(user => { if (authService.getToken() === token) setUser(user) })
+      // Nothing to do: if the server rejected the token, onExpired has removed it,
+      // and otherwise the session is still good once the server answers again
+      .catch(() => {})
       .finally(() => setIsLoading(false))
   }, [])
 

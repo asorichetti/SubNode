@@ -6,10 +6,14 @@ import (
 	"os/exec"
 	"runtime"
 
+	"subnode-ui-cli/internal/browser"
+	"subnode-ui-cli/internal/uxgates"
+
 	"github.com/spf13/cobra"
 )
 
 var (
+	gateMode      uxgates.Mode // parsed from uxGates
 	env           string
 	baseURL       string
 	headless      bool
@@ -27,6 +31,15 @@ var rootCmd = &cobra.Command{
 
 Generates evidence bundles with screenshots, DOM snapshots,
 console logs, and network failures for every command run.`,
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) (err error) {
+		if gateMode, err = uxgates.ParseMode(uxGates); err != nil {
+			return err
+		}
+		if _, ok := browser.ViewportPresets[viewport]; !ok {
+			return fmt.Errorf("unknown viewport %q: use desktop, tablet or mobile", viewport)
+		}
+		return nil
+	},
 }
 
 // Execute adds all child commands and runs root

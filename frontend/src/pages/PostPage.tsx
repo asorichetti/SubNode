@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { apiService, Post } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
+import LoadError from '../components/LoadError'
 
 // Posts saved before the API checked links may hold javascript: URLs
 const isWebUrl = (url: string) => /^https?:\/\//i.test(url)
@@ -13,6 +14,7 @@ const PostPage: React.FC = () => {
   const [post, setPost] = useState<Post | null>(null)
   const { isAuthenticated } = useAuth()
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [voting, setVoting] = useState(false)
 
   useEffect(() => {
@@ -21,7 +23,7 @@ const PostPage: React.FC = () => {
     apiService.getPost(id)
       .then(setPost)
       .catch((err: any) => {
-        addToast(err.message || 'Failed to load post', 'error')
+        if (err.status !== 404) setError(err.message || 'Failed to load post')
       })
       .finally(() => setLoading(false))
   }, [id])
@@ -52,6 +54,8 @@ const PostPage: React.FC = () => {
       </div>
     )
   }
+
+  if (error) return <LoadError message={error} />
 
   if (!post) {
     return (

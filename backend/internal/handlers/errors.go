@@ -7,6 +7,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+
+	"github.com/asorichetti/subnode/backend/internal/database"
 )
 
 // lookupError answers a failed query: with the given response if the row
@@ -19,8 +21,13 @@ func lookupError(c *gin.Context, err error, status int, message string) {
 	serverError(c, err, "Internal server error")
 }
 
-// serverError logs the cause, which clients must not see.
+// serverError logs the cause, which clients must not see. Text that Postgres
+// can't store is the client's mistake.
 func serverError(c *gin.Context, err error, message string) {
+	if database.IsInvalidText(err) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid characters in the request"})
+		return
+	}
 	log.Printf("%s %s: %s: %v", c.Request.Method, c.FullPath(), message, err)
 	c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 }

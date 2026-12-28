@@ -95,11 +95,38 @@ func (c *Context) createInvite() (string, error) {
 
 func inviteRow(code string) string { return "code:text-is('" + code + "')" }
 
+const welcomePost = "[data-testid=node-posts-list] a:has-text('Welcome to SubNode!')"
+
+// findWelcomePost loads more posts until the oldest one is on the page. Earlier
+// runs may have added many.
+func (c *Context) findWelcomePost() error {
+	if err := c.visible(testID("node-posts-list")); err != nil {
+		return err
+	}
+	for {
+		if found, err := c.Page.Locator(welcomePost).Count(); err != nil || found > 0 {
+			return err
+		}
+		posts := c.Page.Locator(testID("node-posts-list") + " a")
+		before, err := posts.Count()
+		if err != nil {
+			return err
+		}
+		if err := c.click(testID("node-load-more")); err != nil {
+			return fmt.Errorf("the welcome post isn't listed: %w", err)
+		}
+		if err := waitVisible(posts.Nth(before)); err != nil {
+			return fmt.Errorf("no more posts were loaded: %w", err)
+		}
+	}
+}
+
 // openWelcomePost opens the post that every new instance starts with.
 func (c *Context) openWelcomePost() error {
 	return steps(
 		func() error { return c.Goto("/node/welcome") },
-		func() error { return c.click("a:has-text('Welcome to SubNode!')") },
+		c.findWelcomePost,
+		func() error { return c.click(welcomePost) },
 		func() error { return c.visible(testID("post-article")) },
 	)
 }

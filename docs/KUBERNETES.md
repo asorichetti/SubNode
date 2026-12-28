@@ -58,7 +58,8 @@ The manifests don't contain these secrets, so applying them again keeps yours.
 Set `TRUSTED_PROXIES` in the manifest to your cluster's pod network. The
 backend only believes `X-Forwarded-For` from those addresses. If it doesn't
 cover the frontend and ingress controller pods, all clients share one rate
-limit.
+limit. Requests to the NodePort must come straight from the clients: an address in
+`TRUSTED_PROXIES` in front of it would let them choose the IP they are limited by.
 
 ### 4. Deploy
 

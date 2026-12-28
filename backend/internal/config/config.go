@@ -32,6 +32,7 @@ type AdminConfig struct {
 }
 
 type ServerConfig struct {
+	Host string // address to listen on; empty means all
 	Port string
 	Mode string // "debug", "release", "test"
 
@@ -71,6 +72,7 @@ func Load() *Config {
 
 	cfg := &Config{
 		Server: ServerConfig{
+			Host: getEnv("SERVER_HOST", ""),
 			Port: getEnv("SERVER_PORT", "8080"),
 			Mode: getEnv("SERVER_MODE", "release"),
 

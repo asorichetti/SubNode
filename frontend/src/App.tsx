@@ -1,5 +1,5 @@
 import React from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { ToastProvider } from './components/Toast'
 import Header from './components/Header'
@@ -21,18 +21,21 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 }
 
 const AppRoutes: React.FC = () => {
+  // As a key, this gives each node and post a new page. Otherwise a late answer
+  // for the previous one could end up in it.
+  const { pathname } = useLocation()
   return (
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
-      <Route path="/node/:slug" element={<NodePage />} />
+      <Route path="/node/:slug" element={<NodePage key={pathname} />} />
       <Route path="/node/:slug/new-post" element={
         <ProtectedRoute>
           <NewPost />
         </ProtectedRoute>
       } />
-      <Route path="/post/:id" element={<PostPage />} />
+      <Route path="/post/:id" element={<PostPage key={pathname} />} />
       <Route path="/dashboard" element={
         <ProtectedRoute>
           <Dashboard />

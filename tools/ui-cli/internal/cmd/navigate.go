@@ -91,8 +91,8 @@ func runNavigate(url string) error {
 	}
 
 	// Run gates
-	recorder := uxgates.NewRecorder(uxgates.ParseMode(uxGates))
-	if uxGates != "off" {
+	recorder := uxgates.NewRecorder(gateMode)
+	if gateMode != uxgates.ModeOff {
 		uxgates.RunPageState(page, recorder)
 		uxgates.RunRender(page, recorder)
 		uxgates.RunA11y(page, recorder)
@@ -114,7 +114,7 @@ func runNavigate(url string) error {
 		artifacts.RunDir, artifacts.ScreenshotPath)
 
 	fmt.Fprintf(os.Stderr, "✓ Bundle written to %s\n", artifacts.RunDir)
-	if uxGates == "fail" && recorder.Failed() {
+	if gateMode == uxgates.ModeFail && recorder.Failed() {
 		return errors.New("gate failures detected")
 	}
 	return nil

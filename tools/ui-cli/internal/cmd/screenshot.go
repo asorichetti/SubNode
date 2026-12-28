@@ -35,6 +35,9 @@ var screenshotCmd = &cobra.Command{
 		fmt.Fprintf(os.Stderr, "Screenshots: %s\n", fullURL)
 
 		for _, vpName := range screenshotViewports {
+			if _, ok := browser.ViewportPresets[vpName]; !ok {
+				return fmt.Errorf("unknown viewport %q: use desktop, tablet or mobile", vpName)
+			}
 			for _, scheme := range screenshotSchemes {
 				vp := browser.SizeFromPreset(vpName)
 				browserInstance, err := browser.New(headless)

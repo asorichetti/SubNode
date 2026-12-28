@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os/signal"
 	"syscall"
@@ -95,7 +95,7 @@ func main() {
 	}
 
 	// Start server
-	addr := fmt.Sprintf(":%s", cfg.Server.Port)
+	addr := net.JoinHostPort(cfg.Server.Host, cfg.Server.Port)
 	log.Printf("Server starting on %s (mode: %s)", addr, cfg.Server.Mode)
 
 	server := &http.Server{

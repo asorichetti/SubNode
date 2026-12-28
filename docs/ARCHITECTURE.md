@@ -16,7 +16,7 @@ A "node" is a community/cluster, similar to a subreddit or a Lobsters tag group.
 ### Post
 A submission to a node:
 - Title
-- Body (markdown supported)
+- Body (plain text)
 - URL (optional, for link posts)
 - Upvotes/downvotes
 - Timestamp
@@ -33,7 +33,6 @@ Authenticated users with:
 - Username
 - Role (admin, moderator, member)
 - Join date
-- Invite code they joined with (if applicable)
 
 ### Invite Code
 The gatekeeper mechanism:

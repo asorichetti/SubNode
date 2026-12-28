@@ -20,3 +20,10 @@ func IsDuplicate(err error) bool {
 	}
 	return false
 }
+
+// IsInvalidText reports whether Postgres rejected text with NUL characters or
+// invalid UTF-8. SQLite accepts it.
+func IsInvalidText(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "22021" // character_not_in_repertoire
+}

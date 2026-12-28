@@ -26,6 +26,10 @@ cp .env.example .env
 docker-compose -f docker-compose.prod.yaml up -d
 ```
 
+PostgreSQL only reads `POSTGRES_PASSWORD` when it creates its volume. If yours is
+from before this variable was required, its password is `subnode`: set that, or
+change the password in the database first (`ALTER USER subnode PASSWORD '...'`).
+
 ## Environment Variables
 
 | Variable | Description | Default |

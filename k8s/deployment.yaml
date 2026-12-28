@@ -224,6 +224,8 @@ metadata:
   namespace: subnode
 spec:
   type: NodePort
+  # Keeps the client's IP, which the rate limit is based on
+  externalTrafficPolicy: Local
   selector:
     app: frontend
   ports:

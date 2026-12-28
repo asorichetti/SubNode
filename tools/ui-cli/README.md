@@ -150,7 +150,7 @@ cd tools/ui-cli
 - [x] `gofmt -l .` is clean
 - [x] `journey --list` prints all journeys
 - [x] All commands work and write bundles
-- [x] **30/30 journeys pass** against a running backend (28 tests + 2 gate proofs)
+- [x] **All journeys pass** against a running backend, including the gate proofs
 - [x] All journeys pass with `--ux-gates fail` (except gate proof journeys)
 - [x] Gates proven to fire on broken page (§8)
 - [x] README documents setup and commands

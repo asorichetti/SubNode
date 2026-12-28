@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { apiService, Node, Post, POSTS_PER_PAGE } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
+import LoadError from '../components/LoadError'
 
 const NodePage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>()
@@ -11,36 +12,30 @@ const NodePage: React.FC = () => {
   const [node, setNode] = useState<Node | null>(null)
   const [posts, setPosts] = useState<Post[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
 
   useEffect(() => {
     if (!slug) return
-    let current = true // false once the user has moved on to another node
-
     const fetchData = async () => {
-      setLoading(true)
-      setNode(null)
       try {
         const [nodeData, postsData] = await Promise.all([
           apiService.getNode(slug),
           apiService.getPosts(slug),
         ])
-        if (!current) return
         setNode(nodeData)
         setPosts(postsData)
-        setPage(1)
         setHasMore(postsData.length === POSTS_PER_PAGE)
       } catch (err: any) {
-        if (current) addToast(err.message || 'Failed to load node', 'error')
+        if (err.status !== 404) setError(err.message || 'Failed to load node')
       } finally {
-        if (current) setLoading(false)
+        setLoading(false)
       }
     }
 
     fetchData()
-    return () => { current = false }
   }, [slug])
 
   const loadMore = async () => {
@@ -49,8 +44,7 @@ const NodePage: React.FC = () => {
     try {
       const more = await apiService.getPosts(node.slug, page + 1)
       // Newer posts push others onto the next page, which would repeat them
-      setPosts(prev => prev[0]?.node_id !== node.id ? prev
-        : [...prev, ...more.filter(post => !prev.some(p => p.id === post.id))])
+      setPosts(prev => [...prev, ...more.filter(post => !prev.some(p => p.id === post.id))])
       setPage(page + 1)
       setHasMore(more.length === POSTS_PER_PAGE)
     } catch (err: any) {
@@ -72,6 +66,8 @@ const NodePage: React.FC = () => {
       </div>
     )
   }
+
+  if (error) return <LoadError message={error} />
 
   if (!node) {
     return (

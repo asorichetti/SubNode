@@ -32,16 +32,16 @@ func (m Mode) String() string {
 }
 
 // ParseMode parses a mode from string
-func ParseMode(s string) Mode {
+func ParseMode(s string) (Mode, error) {
 	switch s {
 	case "off":
-		return ModeOff
+		return ModeOff, nil
 	case "warn":
-		return ModeWarn
+		return ModeWarn, nil
 	case "fail":
-		return ModeFail
+		return ModeFail, nil
 	default:
-		return ModeWarn
+		return ModeOff, fmt.Errorf("unknown gate mode %q: use off, warn or fail", s)
 	}
 }
 

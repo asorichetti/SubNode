@@ -123,6 +123,10 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		URL:      req.URL,
 	}
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		// The node may be gone by now; if not, the lock keeps it until the end
+		if err := tx.Clauses(clause.Locking{Strength: "KEY SHARE"}).Select("id").First(&models.Node{}, node.ID).Error; err != nil {
+			return err
+		}
 		if err := tx.Create(&post).Error; err != nil {
 			return err
 		}
@@ -131,6 +135,10 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		}
 		return tx.Preload("Node").Preload("Author").Preload("Tags").First(&post, post.ID).Error
 	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Node not found"})
+		return
+	}
 	if err != nil {
 		serverError(c, err, "Failed to create post")
 		return

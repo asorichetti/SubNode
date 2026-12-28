@@ -26,6 +26,7 @@ type Context struct {
 	Page    playwright.Page
 	BaseURL string
 	Gates   *uxgates.Recorder
+	Events  *browser.Snapshots
 	Logf    func(format string, args ...any)
 	Goto    func(url string) error
 }
