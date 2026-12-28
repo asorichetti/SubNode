@@ -5,6 +5,7 @@ import { useToast } from '../components/Toast'
 
 const Dashboard: React.FC = () => {
   const { user } = useAuth()
+  const isAdmin = user?.role === 'admin' // the API lets nobody else manage invites
   const { addToast } = useToast()
   const [invites, setInvites] = useState<InviteCode[]>([])
   const [loading, setLoading] = useState(true)
@@ -13,11 +14,12 @@ const Dashboard: React.FC = () => {
   const [role, setRole] = useState<'member' | 'moderator'>('member')
 
   useEffect(() => {
+    if (!isAdmin) return
     apiService.getInvites()
       .then(setInvites)
       .catch((err) => addToast(err.message || 'Failed to load invites', 'error'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [isAdmin])
 
   const handleCreateInvite = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -27,7 +29,7 @@ const Dashboard: React.FC = () => {
         max_uses: maxUses,
         role,
       })
-      setInvites([newInvite, ...invites])
+      setInvites(prev => [newInvite, ...prev])
       setShowCreateInvite(false)
       addToast(`Invite code created: ${newInvite.code}`, 'success')
     } catch (err: any) {
@@ -38,16 +40,20 @@ const Dashboard: React.FC = () => {
   const handleRevoke = async (id: string) => {
     try {
       await apiService.revokeInvite(id)
-      setInvites(invites.filter(i => i.id !== id))
+      setInvites(prev => prev.filter(i => i.id !== id))
       addToast('Invite revoked', 'info')
     } catch (err: any) {
       addToast(err.message || 'Failed to revoke invite', 'error')
     }
   }
 
-  const copyToClipboard = (code: string) => {
-    navigator.clipboard.writeText(code)
-    addToast('Copied to clipboard!', 'success')
+  const copyToClipboard = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code) // missing on plain HTTP sites
+      addToast('Copied to clipboard!', 'success')
+    } catch {
+      addToast('Your browser blocked copying. Select the code instead.', 'error')
+    }
   }
 
   return (
@@ -59,6 +65,7 @@ const Dashboard: React.FC = () => {
         </p>
       </div>
 
+      {isAdmin && <>
       {/* Invite Codes Section */}
       <div className="bg-[#1a1f2b] rounded-lg p-6 border border-[#373e4a]">
         <div className="flex items-center justify-between mb-4">
@@ -169,6 +176,7 @@ const Dashboard: React.FC = () => {
           </p>
         </div>
       </div>
+      </>}
     </div>
   )
 }

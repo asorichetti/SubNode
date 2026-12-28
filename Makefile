@@ -7,12 +7,12 @@ dev: ## Start local development with docker-compose
 	cd compose && docker-compose up --build
 
 dev-backend: ## Start backend only (with SQLite for quick testing)
-	cd backend && go run ./cmd/server
+	cd backend && SERVER_MODE=debug DB_DRIVER=sqlite go run ./cmd/server
 
 dev-frontend: ## Start frontend dev server
 	cd frontend && npm install && npm run dev
 
-backend: ## Build and run backend
+backend: ## Build and run backend (configure it in backend/.env)
 	cd backend && go build -o ../bin/subnode ./cmd/server && ../bin/subnode
 
 frontend-build: ## Build frontend for production
@@ -38,7 +38,7 @@ test: ## Run tests
 
 lint: ## Run linters
 	cd backend && golangci-lint run
-	cd frontend && npm run lint
+	cd frontend && npx tsc --noEmit
 
 build-all: ## Build both backend and frontend images
 	docker build -t subnode-backend:latest -f backend/Dockerfile backend

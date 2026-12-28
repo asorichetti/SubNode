@@ -62,10 +62,10 @@ echo "🚀 Running smoke journeys..."
 echo ""
 
 # Run a quick smoke test (core + auth only)
-SMoke_OUTPUT=$("$BINARY" journey --suite core --suite auth --ux-gates off 2>&1)
-SMOKE_EXIT=$?
+SMOKE_EXIT=0
+SMOKE_OUTPUT=$("$BINARY" journey --suite core,auth --ux-gates off 2>&1) || SMOKE_EXIT=$?
 
-echo "$SMoke_OUTPUT" | grep -E "(Running journey|✓ Journey|Error)" || true
+echo "$SMOKE_OUTPUT" | grep -E "(Running journey|✓ Journey|✗|Error)" || true
 
 if [ $SMOKE_EXIT -ne 0 ]; then
     echo ""
@@ -73,9 +73,9 @@ if [ $SMOKE_EXIT -ne 0 ]; then
     exit 1
 fi
 
-PASS_COUNT=$(echo "$SMoke_OUTPUT" | grep -c "✓ Journey.*passed" || echo "0")
+PASS_COUNT=$(echo "$SMOKE_OUTPUT" | grep -c "✓ Journey.*passed" || true)
 echo ""
-echo -e "${GREEN}✓${NC} $PASS_COUNT/$(echo "$SMoke_OUTPUT" | grep -c "Running journey" || echo "0") smoke journeys passed"
+echo -e "${GREEN}✓${NC} $PASS_COUNT/$(echo "$SMOKE_OUTPUT" | grep -c "Running journey" || true) smoke journeys passed"
 echo ""
 echo "✅ Application is healthy!"
 echo ""

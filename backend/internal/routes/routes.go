@@ -25,6 +25,7 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 	// Add middleware
 	r.Use(gin.Recovery())
 	r.Use(middleware.RequestID())
+	r.Use(middleware.BodyLimit(1 << 20)) // 1 MiB
 	if len(corsOrigins) > 0 {
 		r.Use(middleware.CORS(corsOrigins))
 	}
@@ -77,7 +78,7 @@ func Setup(db *gorm.DB, authMiddleware *middleware.AuthMiddleware, authHandler *
 		protected.GET("/auth/me", authHandler.Me)
 		protected.POST("/auth/logout", authHandler.Logout)
 
-		// Invite routes (admin/mod only)
+		// Invite routes (admin only: they can create moderators)
 		invites := protected.Group("/invites")
 		invites.Use(authMiddleware.RequireAdmin())
 		{

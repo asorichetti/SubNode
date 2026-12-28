@@ -9,20 +9,22 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var interactAction string
+var interactURL string
 var interactSelector string
 
 var interactCmd = &cobra.Command{
-	Use:   "interact [action] --selector [selector]",
+	Use:   "interact <action> [value] --selector <selector>",
 	Short: "Perform a single browser interaction",
 	Long: `One action for poking at the UI.
 Actions: click, fill, press, focus, screenshot
 
 Example:
-  ui-cli interact click --selector "[data-testid=auth-submit]"`,
+  ui-cli interact fill testuser --url /login --selector "[data-testid=auth-username]"`,
+	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if interactAction == "" || interactSelector == "" {
-			return fmt.Errorf("--action and --selector are required")
+		interactAction, args := args[0], args[1:]
+		if interactSelector == "" {
+			return fmt.Errorf("--selector is required")
 		}
 
 		browserInstance, err := browser.New(headless)
@@ -36,8 +38,7 @@ Example:
 			return err
 		}
 
-		baseURL := GetBaseURL()
-		_, err = page.Goto(baseURL)
+		_, err = page.Goto(GetBaseURL() + interactURL)
 		if err != nil {
 			return err
 		}
@@ -86,6 +87,6 @@ Example:
 }
 
 func init() {
-	interactCmd.Flags().StringVar(&interactAction, "action", "", "Action to perform (click, fill, press, focus, screenshot)")
+	interactCmd.Flags().StringVar(&interactURL, "url", "/", "Page to open first")
 	interactCmd.Flags().StringVar(&interactSelector, "selector", "", "CSS selector to interact with")
 }

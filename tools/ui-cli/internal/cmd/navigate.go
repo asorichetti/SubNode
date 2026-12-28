@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
 
 	"subnode-ui-cli/internal/browser"
+	"subnode-ui-cli/internal/uxgates"
 
 	"github.com/mxschmitt/playwright-go"
 	"github.com/spf13/cobra"
@@ -36,12 +38,7 @@ Example:
 
 func init() {
 	navigateCmd.Flags().StringVar(&navigateURL, "url", "", "URL to navigate to (required)")
-	navigateCmd.Flags().StringArrayVar(&viewportPresets, "viewports", []string{"desktop"}, "Viewports to capture")
-	navigateCmd.Flags().StringArrayVar(&colorSchemes, "schemes", []string{"light"}, "Color schemes")
 }
-
-var viewportPresets []string
-var colorSchemes []string
 
 func runNavigate(url string) error {
 	// Create browser
@@ -68,7 +65,7 @@ func runNavigate(url string) error {
 	browser.Attach(page, snapshots)
 
 	// Create run
-	bundle, err := browser.NewRun("navigate", headless, screenshotDir, vp, colorScheme)
+	bundle, err := browser.NewRun("navigate", screenshotDir, snapshots)
 	if err != nil {
 		return fmt.Errorf("failed to create run: %w", err)
 	}
@@ -84,14 +81,29 @@ func runNavigate(url string) error {
 	// Wait for content
 	timeout := float64(5000)
 	locator := page.Locator("[data-testid]")
-	_ = locator.WaitFor(playwright.LocatorWaitForOptions{Timeout: &timeout})
-	if err != nil {
+	if err := locator.First().WaitFor(playwright.LocatorWaitForOptions{Timeout: &timeout}); err != nil {
 		log.Printf("Warning: no testid found within 5s (page may not have testids)\n")
 	}
 
 	// Take screenshot
 	if err := bundle.WriteScreenshot(page); err != nil {
 		log.Printf("Warning: screenshot failed: %v\n", err)
+	}
+
+	// Run gates
+	recorder := uxgates.NewRecorder(uxgates.ParseMode(uxGates))
+	if uxGates != "off" {
+		uxgates.RunPageState(page, recorder)
+		uxgates.RunRender(page, recorder)
+		uxgates.RunA11y(page, recorder)
+		uxgates.RunConsole(page, snapshots, recorder)
+		uxgates.RunNetwork(page, snapshots, recorder)
+		for _, finding := range recorder.Findings() {
+			fmt.Fprintf(os.Stderr, "  - [%s] %s: %s\n", finding.Gate, finding.Severity, finding.Message)
+		}
+	}
+	if _, err := bundle.WriteGateResults(recorder); err != nil {
+		log.Printf("Warning: %v\n", err)
 	}
 
 	// Finish run
@@ -102,5 +114,8 @@ func runNavigate(url string) error {
 		artifacts.RunDir, artifacts.ScreenshotPath)
 
 	fmt.Fprintf(os.Stderr, "✓ Bundle written to %s\n", artifacts.RunDir)
+	if uxGates == "fail" && recorder.Failed() {
+		return errors.New("gate failures detected")
+	}
 	return nil
 }

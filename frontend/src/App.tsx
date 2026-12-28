@@ -8,6 +8,7 @@ import Login from './pages/Login'
 import Register from './pages/Register'
 import NodePage from './pages/NodePage'
 import PostPage from './pages/PostPage'
+import NewPost from './pages/NewPost'
 import Dashboard from './pages/Dashboard'
 import NotFound from './pages/NotFound'
 import BrokenPage from './pages/BrokenPage'
@@ -26,6 +27,11 @@ const AppRoutes: React.FC = () => {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/node/:slug" element={<NodePage />} />
+      <Route path="/node/:slug/new-post" element={
+        <ProtectedRoute>
+          <NewPost />
+        </ProtectedRoute>
+      } />
       <Route path="/post/:id" element={<PostPage />} />
       <Route path="/dashboard" element={
         <ProtectedRoute>

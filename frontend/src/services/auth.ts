@@ -41,6 +41,9 @@ async function post<T>(path: string, data: unknown): Promise<T> {
 }
 
 class AuthService {
+  // Called when the server no longer accepts the session
+  onExpired: () => void = () => {}
+
   getToken(): string | null {
     return localStorage.getItem('token')
   }
@@ -55,10 +58,19 @@ class AuthService {
 
   getApi() {
     const token = this.getToken()
-    return axios.create({
+    const api = axios.create({
       baseURL: API_URL,
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
+    api.interceptors.response.use(undefined, (error) => {
+      // Not if the user signed in again while this request was running
+      if (token && axios.isAxiosError(error) && error.response?.status === 401 && token === this.getToken()) {
+        this.removeToken()
+        this.onExpired()
+      }
+      return Promise.reject(error)
+    })
+    return api
   }
 
   async login(data: LoginRequest): Promise<AuthResponse> {

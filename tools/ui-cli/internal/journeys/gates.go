@@ -6,9 +6,9 @@ import (
 
 func init() {
 	Register(Journey{
-		Name: "gate-pagestate-fires",
+		Name:  "gate-pagestate-fires",
 		Suite: "gates",
-		Desc: "Proves pagestate gate fires on broken page",
+		Desc:  "Proves pagestate gate fires on broken page",
 		Run: func(ctx *Context) error {
 			// Navigate directly to broken page (bypassing gotoAndGates)
 			_, err := ctx.Page.Goto(ctx.BaseURL + "/broken")
@@ -38,9 +38,9 @@ func init() {
 	})
 
 	Register(Journey{
-		Name: "gate-all-fires",
+		Name:  "gate-all-fires",
 		Suite: "gates",
-		Desc: "Proves all gates fire when page is broken",
+		Desc:  "Proves all gates fire when page is broken",
 		Run: func(ctx *Context) error {
 			// Navigate directly to broken page (bypassing gotoAndGates)
 			_, err := ctx.Page.Goto(ctx.BaseURL + "/broken")

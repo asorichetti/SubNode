@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { apiService, Post } from '../services/api'
+import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
 
 // Posts saved before the API checked links may hold javascript: URLs
@@ -10,7 +11,9 @@ const PostPage: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const { addToast } = useToast()
   const [post, setPost] = useState<Post | null>(null)
+  const { isAuthenticated } = useAuth()
   const [loading, setLoading] = useState(true)
+  const [voting, setVoting] = useState(false)
 
   useEffect(() => {
     if (!id) return
@@ -22,6 +25,23 @@ const PostPage: React.FC = () => {
       })
       .finally(() => setLoading(false))
   }, [id])
+
+  const vote = async (direction: 'up' | 'down') => {
+    if (!post) return
+    if (!isAuthenticated) {
+      addToast('Log in to vote', 'info')
+      return
+    }
+    setVoting(true)
+    try {
+      const { vote_count } = await apiService.votePost(post.id, direction)
+      setPost({ ...post, vote_count })
+    } catch (err: any) {
+      addToast(err.message || 'Failed to vote', 'error')
+    } finally {
+      setVoting(false)
+    }
+  }
 
   if (loading) {
     return (
@@ -46,20 +66,20 @@ const PostPage: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto">
-      <Link to={`/`} data-testid="post-back-to-node" className="inline-block text-orange-400 hover:text-orange-300 mb-4">
+      <Link to={`/node/${post.node_slug}`} data-testid="post-back-to-node" className="inline-block text-orange-400 hover:text-orange-300 mb-4">
         ← Back to Node
       </Link>
 
       <article data-testid="post-article" className="bg-[#1a1f2b] rounded-lg p-8 border border-[#373e4a]">
         <div className="flex items-start gap-4 mb-6">
           <div className="flex flex-col items-center">
-            <button data-testid="post-vote-up" aria-label="Vote up" className="text-[#8b929a] hover:text-orange-400 transition-colors">
+            <button data-testid="post-vote-up" onClick={() => vote('up')} disabled={voting} aria-label="Vote up" className="text-[#8b929a] hover:text-orange-400 transition-colors">
               <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
                 <path d="M10 1l2.5 6.5H19l-5.5 4 2.5 6.5L10 13l-6 4 2.5-6.5L1 7.5h6.5z" />
               </svg>
             </button>
-            <span className="font-bold text-lg my-1">{post.vote_count}</span>
-            <button data-testid="post-vote-down" aria-label="Vote down" className="text-[#8b929a] hover:text-blue-400 transition-colors">
+            <span data-testid="post-vote-count" className="font-bold text-lg my-1">{post.vote_count}</span>
+            <button data-testid="post-vote-down" onClick={() => vote('down')} disabled={voting} aria-label="Vote down" className="text-[#8b929a] hover:text-blue-400 transition-colors">
               <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 20 20">
                 <path d="M10 19l-2.5-6.5H1l5.5-4L10 2l6 4.5L13.5 12.5 19 19h-6.5z" />
               </svg>
@@ -72,6 +92,9 @@ const PostPage: React.FC = () => {
               <span>Posted by <span className="text-orange-400">{post.author.username}</span></span>
               <span>•</span>
               <span>{new Date(post.created_at).toLocaleDateString()}</span>
+              {post.tags.map(tag => (
+                <span key={tag} className="px-2 py-0.5 bg-[#242a38] rounded">{tag}</span>
+              ))}
             </div>
           </div>
         </div>

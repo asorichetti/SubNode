@@ -1,0 +1,6 @@
+# Host modules hold binaries for another platform
+node_modules
+dist
+.env
+.env.*
+Dockerfile*

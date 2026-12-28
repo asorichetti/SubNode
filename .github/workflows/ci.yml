@@ -18,13 +18,27 @@ jobs:
   backend-lint:
     name: Backend Lint & Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: subnode
+          POSTGRES_PASSWORD: subnode
+          POSTGRES_DB: subnode
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U subnode"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version: '1.26'
           cache: true
           cache-dependency-path: backend/go.sum
 
@@ -36,7 +50,7 @@ jobs:
 
       - name: Run gofmt check
         run: |
-          UNSORTED=$(gofmt -l ./backend/internal/)
+          UNSORTED=$(gofmt -l ./backend ./tools/ui-cli)
           if [ -n "$UNSORTED" ]; then
             echo "Files not gofmt:"
             echo "$UNSORTED"
@@ -48,6 +62,11 @@ jobs:
 
       - name: Run tests
         run: cd backend && go test -race ./...
+
+      - name: Run database tests on Postgres
+        run: cd backend && go test -race ./internal/database ./internal/handlers
+        env:
+          TEST_POSTGRES_HOST: localhost
 
   # =====================================================================
   # FRONTEND BUILD
@@ -83,7 +102,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version: '1.26'
           cache: true
           cache-dependency-path: tools/ui-cli/go.sum
 
@@ -91,7 +110,7 @@ jobs:
         run: cd tools/ui-cli && go mod download
 
       - name: Build UI-CLI
-        run: cd tools/ui-cli && go build -o /tmp/ui-cli .
+        run: cd tools/ui-cli && go vet ./... && go test ./... && go build -o /tmp/ui-cli .
 
       - name: List journeys
         run: /tmp/ui-cli journey --list
@@ -124,7 +143,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version: '1.26'
           cache: true
           cache-dependency-path: tools/ui-cli/go.sum
 
@@ -156,10 +175,10 @@ jobs:
           go build -o /tmp/ui-cli .
           /tmp/ui-cli journey --ux-gates off
 
-      - name: Run journey tests --ux-gates warn
+      - name: Run journey tests --ux-gates fail
         run: |
           cd tools/ui-cli
-          /tmp/ui-cli journey --ux-gates warn
+          /tmp/ui-cli journey --ux-gates fail
 
       - name: Upload screenshots on failure
         if: failure()
@@ -196,7 +215,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.21'
+          go-version: '1.26'
           cache: true
           cache-dependency-path: tools/ui-cli/go.sum
 
@@ -249,6 +268,11 @@ jobs:
           echo "Passed with warn: $PASS_WARN/$TOTAL"
           echo "Passed with off:  $PASS_OFF/$TOTAL"
           
+          # Report gate findings to artifacts
+          mkdir -p regression-results
+          echo "$WARN_OUTPUT" > regression-results/warn.txt
+          echo "$OFF_OUTPUT" > regression-results/off.txt
+
           # Fail if baseline fails
           if [ "$OFF_EXIT" -ne 0 ]; then
             echo ""
@@ -257,18 +281,12 @@ jobs:
             exit 1
           fi
           
-          # Warn if warn mode has failures
-          if [ "$WARN_EXIT" -ne 0 ]; then
+          # Warn mode reports gate findings without failing
+          if [ "$WARN_EXIT" -ne 0 ] || echo "$WARN_OUTPUT" | grep -q "Gate failures:"; then
             echo ""
             echo "⚠️  WARNING: Some journeys failing with UX gates enabled"
             echo "$WARN_OUTPUT" | grep -A3 -E "Gate failures:|✗" || true
           fi
-          
-          # Report gate findings to artifacts
-          mkdir -p regression-results
-          echo "$WARN_OUTPUT" > regression-results/warn.txt
-          echo "$OFF_OUTPUT" > regression-results/off.txt
-          
         continue-on-error: false
 
       - name: Upload regression results
@@ -276,4 +294,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: regression-results
-          path: regression-results/
+          path: tools/ui-cli/regression-results/

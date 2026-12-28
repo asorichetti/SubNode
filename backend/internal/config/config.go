@@ -20,6 +20,8 @@ type Config struct {
 	Admin     AdminConfig
 	CORS      CORSConfig
 	RateLimit RateLimitConfig
+
+	loadErrs []error // unparseable values, reported by Validate
 }
 
 // AdminConfig controls the seeded admin account. The password must be set
@@ -65,12 +67,9 @@ type RateLimitConfig struct {
 }
 
 func Load() *Config {
-	// Parse rate limit config
-	rlEnabled := getEnv("RATE_LIMIT_ENABLED", "true")
-	rlRequests := GetEnvInt("RATE_LIMIT_REQUESTS", 100)
-	rlWindowMinutes := GetEnvInt("RATE_LIMIT_WINDOW", 15)
+	var env envReader
 
-	return &Config{
+	cfg := &Config{
 		Server: ServerConfig{
 			Port: getEnv("SERVER_PORT", "8080"),
 			Mode: getEnv("SERVER_MODE", "release"),
@@ -89,7 +88,7 @@ func Load() *Config {
 		},
 		Auth: AuthConfig{
 			JWTSecret:   getEnv("JWT_SECRET", "change-this-in-production"),
-			TokenExpiry: GetEnvInt("JWT_EXPIRY", 60), // 60 minutes
+			TokenExpiry: env.positiveInt("JWT_EXPIRY", 60), // 60 minutes
 		},
 		Admin: AdminConfig{
 			Username: getEnv("ADMIN_USERNAME", "admin"),
@@ -99,16 +98,26 @@ func Load() *Config {
 			AllowedOrigins: splitList(getEnv("CORS_ALLOWED_ORIGINS", "")),
 		},
 		RateLimit: RateLimitConfig{
-			Enabled:  rlEnabled == "true",
-			Requests: rlRequests,
-			Window:   time.Duration(rlWindowMinutes) * time.Minute,
+			Enabled:  env.bool("RATE_LIMIT_ENABLED", true),
+			Requests: env.positiveInt("RATE_LIMIT_REQUESTS", 100),
+			Window:   time.Duration(env.positiveInt("RATE_LIMIT_WINDOW", 15)) * time.Minute,
 		},
 	}
+	cfg.loadErrs = env.errs
+	return cfg
 }
 
 // Validate reports settings the server must not start with. The JWT secret
 // signs every session, so a guessable one lets anybody become admin.
 func (c *Config) Validate() error {
+	if err := errors.Join(c.loadErrs...); err != nil {
+		return err
+	}
+	switch c.Server.Mode {
+	case "debug", "release", "test":
+	default:
+		return fmt.Errorf("SERVER_MODE must be debug, release or test, not %q", c.Server.Mode)
+	}
 	if c.Server.Mode == "release" && len(c.Auth.JWTSecret) < minJWTSecretLength {
 		return fmt.Errorf("JWT_SECRET must be at least %d characters in release mode; generate one with: openssl rand -base64 48", minJWTSecretLength)
 	}
@@ -140,8 +149,13 @@ func (c *DatabaseConfig) GetDSN() string {
 	}
 	return fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		c.Host, c.Port, c.User, c.Password, c.Name, c.SSLMode,
+		quoteDSN(c.Host), quoteDSN(c.Port), quoteDSN(c.User), quoteDSN(c.Password), quoteDSN(c.Name), quoteDSN(c.SSLMode),
 	)
+}
+
+// quoteDSN lets a value be empty or contain spaces, as passwords may.
+func quoteDSN(value string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }
 
 func getEnv(key, defaultVal string) string {
@@ -151,10 +165,32 @@ func getEnv(key, defaultVal string) string {
 	return defaultVal
 }
 
-func GetEnvInt(key string, defaultVal int) int {
-	val := getEnv(key, strconv.Itoa(defaultVal))
-	if num, err := strconv.Atoi(val); err == nil {
-		return num
+// envReader parses variables and collects the ones that are invalid. Unset and
+// empty variables get the default.
+type envReader struct{ errs []error }
+
+func (e *envReader) positiveInt(key string, defaultVal int) int {
+	val := os.Getenv(key)
+	if val == "" {
+		return defaultVal
 	}
-	return defaultVal
+	num, err := strconv.Atoi(val)
+	if err != nil || num < 1 {
+		e.errs = append(e.errs, fmt.Errorf("%s must be a whole number above 0, not %q", key, val))
+		return defaultVal
+	}
+	return num
+}
+
+func (e *envReader) bool(key string, defaultVal bool) bool {
+	val := os.Getenv(key)
+	if val == "" {
+		return defaultVal
+	}
+	b, err := strconv.ParseBool(val)
+	if err != nil {
+		e.errs = append(e.errs, fmt.Errorf("%s must be true or false, not %q", key, val))
+		return defaultVal
+	}
+	return b
 }

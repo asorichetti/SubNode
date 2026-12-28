@@ -33,10 +33,10 @@ kubectl create namespace subnode
 kubectl create secret generic subnode-db \
   --namespace=subnode \
   --from-literal=POSTGRES_USER=subnode \
-  --from-literal=POSTGRES_PASSWORD=change-me-in-production \
+  --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
   --from-literal=POSTGRES_DB=subnode
 
-# Create JWT secret
+# Create JWT secret and admin account
 kubectl create secret generic subnode-secrets \
   --namespace=subnode \
   --from-literal=JWT_SECRET="$(openssl rand -base64 48)" \
@@ -47,8 +47,11 @@ kubectl create secret generic subnode-secrets \
 > The server refuses to start in release mode (`SERVER_MODE=release`, the
 > default) unless `JWT_SECRET` has at least 32 characters and
 > `ADMIN_PASSWORD` is set to a non-default value. The admin credentials are
-> only used for the initial seed (first boot on an empty
-> database).
+> used for the initial seed (first boot on an empty database). If an existing
+> admin still has the development password `admin`, it is replaced with
+> `ADMIN_PASSWORD`.
+
+The manifests don't contain these secrets, so applying them again keeps yours.
 
 ### 3. Set the trusted proxies
 
@@ -71,15 +74,14 @@ kubectl get services -n subnode
 ### 5. Access the Application
 
 ```bash
-# For NodePort (local dev)
 minikube service frontend -n subnode
-
-# For Ingress (production)
-# Add entry to /etc/hosts:
-# <cluster-ip> subnode.example.com
 ```
 
 ## Production Deployment
+
+First follow the Quick Start up to and including step 4, with your own images.
+`k8s/deployment.yaml` has the database, the services and the namespace, and
+`k8s/deployment.prod.yaml` changes the rest for production.
 
 ### 1. Configure TLS
 
@@ -94,15 +96,16 @@ kubectl create secret tls subnode-tls \
   --cert=tls.crt
 ```
 
-### 2. Deploy Production Manifest
+### 2. Set the domain
+
+Replace `subnode.example.com` in `k8s/deployment.prod.yaml`. Don't add a rewrite
+annotation: the frontend needs the original paths.
+
+### 3. Deploy the production manifest
 
 ```bash
 kubectl apply -f k8s/deployment.prod.yaml
 ```
-
-### 3. Configure Ingress
-
-Update `k8s/deployment.prod.yaml` with your domain and TLS certificate.
 
 ## SQLite Deployment
 

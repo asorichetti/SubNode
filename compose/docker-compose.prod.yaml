@@ -4,12 +4,11 @@ services:
   # PostgreSQL
   postgres:
     image: postgres:15-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-subnode}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-subnode}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-subnode}
-    ports:
-      - "5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -20,18 +19,17 @@ services:
 
   # Backend API
   backend:
+    restart: unless-stopped
     build:
       context: ../backend
       dockerfile: Dockerfile
-    ports:
-      - "8080:8080"
     environment:
       DB_DRIVER: postgres
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${POSTGRES_DB:-subnode}
       DB_USER: ${POSTGRES_USER:-subnode}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-subnode}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       JWT_EXPIRY: ${JWT_EXPIRY:-60}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
@@ -50,6 +48,7 @@ services:
 
   # Frontend
   frontend:
+    restart: unless-stopped
     build:
       context: ../frontend
       dockerfile: Dockerfile

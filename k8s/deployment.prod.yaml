@@ -1,20 +1,5 @@
-# TLS Secret (create before deploying)
-apiVersion: v1
-kind: Secret
-metadata:
-  name: subnode-tls
-  namespace: subnode
-type: kubernetes.io/tls
-stringData:
-  tls.crt: |
-    -----BEGIN CERTIFICATE-----
-    # Replace with your TLS certificate
-    -----END CERTIFICATE-----
-  tls.key: |
-    -----BEGIN PRIVATE KEY-----
-    # Replace with your TLS private key
-    -----END PRIVATE KEY-----
----
+# Production settings, applied over deployment.yaml: more replicas and an
+# Ingress with TLS. Create the subnode-tls secret first: see docs/KUBERNETES.md.
 # Backend Deployment (Production)
 apiVersion: apps/v1
 kind: Deployment
@@ -139,7 +124,6 @@ metadata:
   name: subnode
   namespace: subnode
   annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
 spec:
   tls:

@@ -32,7 +32,7 @@ type InviteResponse struct {
 	CreatedAt time.Time       `json:"created_at"`
 }
 
-// CreateInvite generates a new invite code (admin/mod only)
+// CreateInvite generates a new invite code (admin only)
 func (h *InviteHandler) CreateInvite(c *gin.Context) {
 	hostID, _ := c.Get("user_id")
 	var req CreateInviteRequest
@@ -77,7 +77,7 @@ func (h *InviteHandler) CreateInvite(c *gin.Context) {
 	})
 }
 
-// ListInvites returns all active invite codes (admin/mod only)
+// ListInvites returns the invite codes the user created (admin only)
 func (h *InviteHandler) ListInvites(c *gin.Context) {
 	hostID, _ := c.Get("user_id")
 	var invites []models.InviteCode
@@ -105,14 +105,18 @@ func (h *InviteHandler) ListInvites(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-// RevokeInvite deactivates an invite code (admin/mod only)
+// RevokeInvite deactivates an invite code (admin only)
 func (h *InviteHandler) RevokeInvite(c *gin.Context) {
-	inviteID := c.Param("id")
 	hostID, _ := c.Get("user_id")
+	inviteID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Invite not found"})
+		return
+	}
 
 	var invite models.InviteCode
 	if err := h.DB.Where("id = ? AND host_id = ?", inviteID, hostID).First(&invite).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Invite not found"})
+		lookupError(c, err, http.StatusNotFound, "Invite not found")
 		return
 	}
 

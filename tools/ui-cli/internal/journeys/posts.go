@@ -2,6 +2,8 @@ package journeys
 
 import (
 	"errors"
+	"fmt"
+	"time"
 )
 
 func init() {
@@ -24,6 +26,37 @@ func init() {
 				ctx.login,
 				func() error { return ctx.Goto("/node/welcome") },
 				func() error { return ctx.visible(button) },
+			)
+		},
+	})
+
+	Register(Journey{
+		Name:  "post-create-and-vote",
+		Suite: "posts",
+		Desc:  "Can create a post, vote on it, take the vote back and return to the node",
+		Run: func(ctx *Context) error {
+			title := fmt.Sprintf("Post %d", time.Now().UnixNano())
+			count := func(want string) string { return testID("post-vote-count") + ":text-is('" + want + "')" }
+			return steps(
+				ctx.login,
+				func() error { return ctx.click(testID("home-node-card") + ":has-text('Welcome')") },
+				func() error { return ctx.click(testID("node-new-post-btn")) },
+				func() error { return ctx.fill("new-post-title", title) },
+				func() error { return ctx.fill("new-post-body", "A body") },
+				func() error { return ctx.fill("new-post-tags", "Go, web") },
+				func() error { return ctx.click(testID("new-post-submit")) },
+				func() error {
+					return ctx.visible(testID("post-title")+":text-is('"+title+"')", "span:text-is('go')", count("0"))
+				},
+				func() error { return ctx.click(testID("post-vote-up")) },
+				func() error { return ctx.visible(count("1")) },
+				func() error { return ctx.click(testID("post-vote-down")) },
+				func() error { return ctx.visible(count("-1")) },
+				func() error { return ctx.click(testID("post-vote-down")) },
+				func() error { return ctx.visible(count("0")) },
+				func() error { return ctx.click(testID("post-back-to-node")) },
+				func() error { return ctx.path("/node/welcome") },
+				func() error { return ctx.visible(testID("node-posts-list") + " :text-is('" + title + "')") },
 			)
 		},
 	})

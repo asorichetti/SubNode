@@ -3,8 +3,11 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
+	"github.com/asorichetti/subnode/backend/internal/database"
 	"github.com/asorichetti/subnode/backend/internal/jwt"
 	"github.com/asorichetti/subnode/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -15,6 +18,11 @@ import (
 
 var errInviteUsedUp = errors.New("invite code has no uses left")
 
+// Lookalike and invisible characters would let a user pose as somebody else.
+var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+const maxPasswordBytes = 72 // bcrypt's limit
+
 type AuthHandler struct {
 	DB       *gorm.DB
 	tokenGen *jwt.TokenGenerator
@@ -22,7 +30,7 @@ type AuthHandler struct {
 
 type RegisterRequest struct {
 	Username string `json:"username" binding:"required,min=3,max=50"`
-	Email    string `json:"email" binding:"required,email"`
+	Email    string `json:"email" binding:"required,email,max=255"`
 	Password string `json:"password" binding:"required,min=8"`
 	Code     string `json:"code" binding:"required"`
 }
@@ -64,10 +72,20 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	if !usernamePattern.MatchString(req.Username) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Username may only contain letters a-z, digits, _ and -"})
+		return
+	}
+	if len(req.Password) > maxPasswordBytes {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Password is too long (at most 72 bytes)"})
+		return
+	}
+	req.Email = strings.ToLower(req.Email)
+
 	// Validate invite code
 	var invite models.InviteCode
 	if err := h.DB.Where("code = ? AND deleted_at IS NULL", req.Code).First(&invite).Error; err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Invalid or expired invite code"})
+		lookupError(c, err, http.StatusForbidden, "Invalid or expired invite code")
 		return
 	}
 
@@ -83,17 +101,20 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	// Check if username is taken
-	var existingUser models.User
-	if err := h.DB.Where("username = ?", req.Username).First(&existingUser).Error; err == nil {
-		c.JSON(http.StatusConflict, gin.H{"error": "Username already taken"})
-		return
-	}
-
-	// Check if email is taken
-	if err := h.DB.Where("email = ?", req.Email).First(&existingUser).Error; err == nil {
-		c.JSON(http.StatusConflict, gin.H{"error": "Email already registered"})
-		return
+	// Check if the username or email is taken, in any case
+	for _, taken := range []struct{ condition, value, message string }{
+		{"LOWER(username) = LOWER(?)", req.Username, "Username already taken"},
+		{"LOWER(email) = LOWER(?)", req.Email, "Email already registered"},
+	} {
+		var count int64
+		if err := h.DB.Model(&models.User{}).Where(taken.condition, taken.value).Count(&count).Error; err != nil {
+			serverError(c, err, "Failed to create user")
+			return
+		}
+		if count > 0 {
+			c.JSON(http.StatusConflict, gin.H{"error": taken.message})
+			return
+		}
 	}
 
 	// Hash password
@@ -130,8 +151,12 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Invite code has reached maximum uses"})
 		return
 	}
+	if database.IsDuplicate(err) { // a simultaneous signup was faster
+		c.JSON(http.StatusConflict, gin.H{"error": "Username or email already taken"})
+		return
+	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
+		serverError(c, err, "Failed to create user")
 		return
 	}
 
@@ -164,13 +189,17 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	// Find user
 	var user models.User
-	if err := h.DB.Where("username = ?", req.Username).First(&user).Error; err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+	err := h.DB.Where("username = ?", req.Username).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = h.DB.Where("LOWER(username) = LOWER(?)", req.Username).First(&user).Error
+	}
+	if err != nil {
+		lookupError(c, err, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 
 	// Verify password
-	err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password))
+	err = bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password))
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
 		return

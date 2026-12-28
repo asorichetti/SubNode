@@ -77,6 +77,6 @@ var screenshotCmd = &cobra.Command{
 }
 
 func init() {
-	screenshotCmd.Flags().StringArrayVar(&screenshotViewports, "viewports", []string{"desktop"}, "Viewports to capture")
-	screenshotCmd.Flags().StringArrayVar(&screenshotSchemes, "schemes", []string{"light"}, "Color schemes")
+	screenshotCmd.Flags().StringSliceVar(&screenshotViewports, "viewports", []string{"desktop"}, "Viewports to capture")
+	screenshotCmd.Flags().StringSliceVar(&screenshotSchemes, "schemes", []string{"light"}, "Color schemes")
 }

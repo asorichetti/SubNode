@@ -1,10 +1,10 @@
 import React, { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 
 const Register: React.FC = () => {
-  const { register } = useAuth()
+  const { register, isAuthenticated } = useAuth()
   const { addToast } = useToast()
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -26,6 +26,8 @@ const Register: React.FC = () => {
       setIsLoading(false)
     }
   }
+
+  if (isAuthenticated) return <Navigate to="/" replace />
 
   return (
     <div className="max-w-md mx-auto mt-12">
@@ -63,6 +65,8 @@ const Register: React.FC = () => {
               className="w-full px-4 py-2 bg-[#0f1419] border border-[#373e4a] rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 text-[#e7e9ea]"
               minLength={3}
               maxLength={50}
+              pattern="[A-Za-z0-9_\-]+"
+              title="Letters a-z, digits, _ and -"
               required
             />
           </div>
@@ -92,6 +96,7 @@ const Register: React.FC = () => {
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-4 py-2 bg-[#0f1419] border border-[#373e4a] rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 text-[#e7e9ea]"
               minLength={8}
+              maxLength={72}
               required
             />
           </div>

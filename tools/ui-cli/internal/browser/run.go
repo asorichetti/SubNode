@@ -35,8 +35,8 @@ type ArtifactsHook interface {
 	WriteJSON(dir string) (string, error)
 }
 
-// NewRun creates a new run directory and bundle
-func NewRun(cmdName string, headless bool, dir string, vp playwright.Size, scheme string) (*RunBundle, error) {
+// NewRun creates a new run directory and bundle for the captured events
+func NewRun(cmdName, dir string, snapshots *Snapshots) (*RunBundle, error) {
 	// Create timestamped run directory
 	timestamp := strconv.FormatInt(time.Now().UnixNano(), 10)
 	runDir := filepath.Join(dir, cmdName+"-"+timestamp)
@@ -46,7 +46,7 @@ func NewRun(cmdName string, headless bool, dir string, vp playwright.Size, schem
 
 	bundle := &RunBundle{
 		runDir:    runDir,
-		snapshots: NewSnapshots(),
+		snapshots: snapshots,
 		cmdName:   cmdName,
 	}
 

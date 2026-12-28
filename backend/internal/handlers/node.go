@@ -5,10 +5,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/asorichetti/subnode/backend/internal/database"
 	"github.com/asorichetti/subnode/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type NodeHandler struct {
@@ -44,12 +46,8 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 
 	// Generate slug from name
 	slug := generateSlug(req.Name)
-
-	// Check if slug is taken
-	var count int64
-	h.DB.Model(&models.Node{}).Where("slug = ?", slug).Count(&count)
-	if count > 0 {
-		c.JSON(http.StatusConflict, gin.H{"error": "Node name already taken"})
+	if slug == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Name must contain a letter a-z or a digit"})
 		return
 	}
 
@@ -61,8 +59,13 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 		HostID:      hostID.(uuid.UUID),
 	}
 
-	if err := h.DB.Create(&node).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create node"})
+	err := h.DB.Create(&node).Error
+	if database.IsDuplicate(err) { // the slug is unique
+		c.JSON(http.StatusConflict, gin.H{"error": "Node name already taken"})
+		return
+	}
+	if err != nil {
+		serverError(c, err, "Failed to create node")
 		return
 	}
 
@@ -82,8 +85,8 @@ func (h *NodeHandler) CreateNode(c *gin.Context) {
 func (h *NodeHandler) ListNodes(c *gin.Context) {
 	var nodes []models.Node
 
-	if err := h.DB.Preload("Host").Order("created_at DESC").Find(&nodes).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch nodes"})
+	if err := h.DB.Order("created_at DESC").Find(&nodes).Error; err != nil {
+		serverError(c, err, "Failed to fetch nodes")
 		return
 	}
 
@@ -110,7 +113,7 @@ func (h *NodeHandler) GetNode(c *gin.Context) {
 
 	var node models.Node
 	if err := h.DB.Where("slug = ?", slug).First(&node).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Node not found"})
+		lookupError(c, err, http.StatusNotFound, "Node not found")
 		return
 	}
 
@@ -126,14 +129,14 @@ func (h *NodeHandler) GetNode(c *gin.Context) {
 	})
 }
 
-// DeleteNode deletes a node (admin/host only)
+// DeleteNode deletes a node with everything in it (admin/host only)
 func (h *NodeHandler) DeleteNode(c *gin.Context) {
 	slug := c.Param("slug")
 	userID, _ := c.Get("user_id")
 
 	var node models.Node
 	if err := h.DB.Where("slug = ?", slug).First(&node).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Node not found"})
+		lookupError(c, err, http.StatusNotFound, "Node not found")
 		return
 	}
 
@@ -145,8 +148,28 @@ func (h *NodeHandler) DeleteNode(c *gin.Context) {
 		return
 	}
 
-	if err := h.DB.Delete(&node).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete node"})
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		// Locked rows keep new posts, votes and comments out until the end
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&node, node.ID).Error; err != nil {
+			return err
+		}
+		var postIDs []uuid.UUID
+		if err := tx.Model(&models.Post{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("node_id = ?", node.ID).Order("id").Pluck("id", &postIDs).Error; err != nil {
+			return err
+		}
+		if err := deletePosts(tx, tx.Model(&models.Post{}).Select("id").Where("node_id = ?", node.ID)); err != nil {
+			return err
+		}
+		for _, member := range []any{&models.UserNode{}, &models.Moderator{}} {
+			if err := tx.Where("node_id = ?", node.ID).Delete(member).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Delete(&node).Error
+	})
+	if err != nil {
+		lookupError(c, err, http.StatusNotFound, "Node not found")
 		return
 	}
 
@@ -163,5 +186,5 @@ func generateSlug(name string) string {
 			slug = strings.ReplaceAll(slug, string(ch), "")
 		}
 	}
-	return slug
+	return strings.Trim(slug, "-")
 }

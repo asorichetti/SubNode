@@ -40,13 +40,13 @@ Run test journeys.
 ./ui-cli journey --list
 
 # Run specific journeys
-./ui-cli journey home-auth login-form
+./ui-cli journey auth-login-page home-404
 
 # Run all journeys
-./ui-cli journey --all
+./ui-cli journey
 
 # Filter by suite
-./ui-cli journey --suite auth
+./ui-cli journey --suite auth,core
 
 # Filter by name
 ./ui-cli journey --grep "login"
@@ -61,7 +61,7 @@ Each run makes hundreds of requests from one address. Start the backend with
 `RATE_LIMIT_ENABLED=false`.
 
 ### `smoke`
-Run core smoke tests in headless mode with strict gate validation.
+Run all journeys in headless mode with `--ux-gates fail`.
 
 ```bash
 ./ui-cli smoke
@@ -78,10 +78,10 @@ Take screenshots across viewports and color schemes.
 Perform single browser interactions for poking.
 
 ```bash
-./ui-cli interact click --selector "[data-testid=auth-submit]"
-./ui-cli interact fill --selector "[data-testid=auth-username]" "testuser"
-./ui-cli interact press --selector "[data-testid=auth-password]" "Enter"
-./ui-cli interact screenshot --selector "[data-testid=node-page-title]"
+./ui-cli interact click --selector "[data-testid=nav-login]"
+./ui-cli interact fill testuser --url /login --selector "[data-testid=auth-username]"
+./ui-cli interact press Enter --url /login --selector "[data-testid=auth-password]"
+./ui-cli interact screenshot --url /node/welcome --selector "[data-testid=node-page-title]"
 ```
 
 ## Global Flags
@@ -92,7 +92,7 @@ Perform single browser interactions for poking.
 | `--base-url` | - | Override base URL |
 | `--headless` | computed | Run headless (auto-detected) |
 | `--screenshot-dir` | `./screenshots` | Bundle output directory |
-| `--ux-gates` | `warn` | Gate mode: off, warn, fail |
+| `--ux-gates` | `warn` | Gate mode: off, warn (report findings), fail (findings fail the journey) |
 | `--viewport` | `desktop` | Viewport: desktop, tablet, mobile |
 | `--color-scheme` | - | Color scheme: light, dark |
 
@@ -104,32 +104,26 @@ Gates check that the page is working correctly, not just that assertions pass.
 |------|--------|
 | `pagestate` | Content marker present within timeout |
 | `render` | CSS applied, fonts loaded, images loaded, no overflow |
-| `console` | No console errors (except allowlisted) |
+| `console` | No page or console errors |
 | `network` | No failed requests (except expected 404s) |
-| `a11y` | Single h1, heading levels, alt text, accessible names |
+| `a11y` | At most one h1, heading levels, alt text, accessible names |
 
 ## Adding Journeys
 
 ```go
-package journeys
-
-import "subnode-ui-cli/internal/journeys"
+package journeys // in internal/journeys
 
 func init() {
-    journeys.Register(journeys.Journey{
+    Register(Journey{
         Name: "home-auth",
         Suite: "auth",
         Desc: "User can navigate from home to login",
-        Run: func(ctx *journeys.Context) error {
-            // Navigate
-            if err := ctx.Goto("/login"); err != nil {
-                return err
-            }
-            
-            // Assert
-            ctx.Page.Locator("[data-testid=auth-login-form]").WaitFor()
-            
-            return nil
+        Run: func(ctx *Context) error {
+            return steps(
+                func() error { return ctx.Goto("/") },
+                func() error { return ctx.click(testID("nav-login")) },
+                func() error { return ctx.visible(testID("auth-login-form")) },
+            )
         },
     })
 }
@@ -138,9 +132,8 @@ func init() {
 ## Running Against SubNode
 
 ```bash
-# Start SubNode locally
-cd /Users/alexsorichetti/projects/SubNode
-make dev-backend
+# Start SubNode, each in its own terminal, from the repository root
+RATE_LIMIT_ENABLED=false make dev-backend
 make dev-frontend
 
 # Run UI tests

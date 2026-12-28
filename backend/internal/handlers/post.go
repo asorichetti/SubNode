@@ -1,14 +1,28 @@
 package handlers
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/asorichetti/subnode/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	defaultPageSize = 20
+	maxPageSize     = 100
+	maxPage         = 1_000_000
+	maxTags         = 10
+	maxTagLength    = 50
 )
 
 type PostHandler struct {
@@ -25,14 +39,39 @@ type CreatePostRequest struct {
 type PostResponse struct {
 	ID        uuid.UUID      `json:"id"`
 	NodeID    uuid.UUID      `json:"node_id"`
+	NodeSlug  string         `json:"node_slug"`
 	AuthorID  uuid.UUID      `json:"author_id"`
 	Title     string         `json:"title"`
 	Body      string         `json:"body"`
 	URL       *string        `json:"url,omitempty"`
 	VoteCount int            `json:"vote_count"`
 	Author    AuthorResponse `json:"author"`
+	Tags      []string       `json:"tags"`
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
+}
+
+// newPostResponse needs the post's Node, Author and Tags to be loaded.
+func newPostResponse(p models.Post) PostResponse {
+	tags := make([]string, len(p.Tags))
+	for i, tag := range p.Tags {
+		tags[i] = tag.Name
+	}
+	slices.Sort(tags)
+	return PostResponse{
+		ID:        p.ID,
+		NodeID:    p.NodeID,
+		NodeSlug:  p.Node.Slug,
+		AuthorID:  p.AuthorID,
+		Title:     p.Title,
+		Body:      p.Body,
+		URL:       p.URL,
+		VoteCount: p.VoteCount,
+		Author:    newAuthorResponse(p.Author),
+		Tags:      tags,
+		CreatedAt: p.CreatedAt,
+		UpdatedAt: p.UpdatedAt,
+	}
 }
 
 type VoteRequest struct {
@@ -51,7 +90,7 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 	// Check if node exists
 	var node models.Node
 	if err := h.DB.Where("slug = ?", slug).First(&node).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Node not found"})
+		lookupError(c, err, http.StatusNotFound, "Node not found")
 		return
 	}
 
@@ -70,6 +109,12 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		return
 	}
 
+	tags, err := normalizeTags(req.Tags)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
 	post := models.Post{
 		NodeID:   node.ID,
 		AuthorID: authorID.(uuid.UUID),
@@ -77,33 +122,21 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		Body:     req.Body,
 		URL:      req.URL,
 	}
-
-	if err := h.DB.Create(&post).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create post"})
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&post).Error; err != nil {
+			return err
+		}
+		if err := addTags(tx, post.ID, tags); err != nil {
+			return err
+		}
+		return tx.Preload("Node").Preload("Author").Preload("Tags").First(&post, post.ID).Error
+	})
+	if err != nil {
+		serverError(c, err, "Failed to create post")
 		return
 	}
 
-	// Handle tags if provided
-	if len(req.Tags) > 0 {
-		h.addTagsToPost(c, post.ID, req.Tags)
-	}
-
-	// Load author
-	var author models.User
-	h.DB.First(&author, post.AuthorID)
-
-	c.JSON(http.StatusCreated, PostResponse{
-		ID:        post.ID,
-		NodeID:    post.NodeID,
-		AuthorID:  post.AuthorID,
-		Title:     post.Title,
-		Body:      post.Body,
-		URL:       post.URL,
-		VoteCount: post.VoteCount,
-		Author:    newAuthorResponse(author),
-		CreatedAt: post.CreatedAt,
-		UpdatedAt: post.UpdatedAt,
-	})
+	c.JSON(http.StatusCreated, newPostResponse(post))
 }
 
 // ListPosts returns posts for a node with pagination
@@ -113,87 +146,81 @@ func (h *PostHandler) ListPosts(c *gin.Context) {
 	// Get node
 	var node models.Node
 	if err := h.DB.Where("slug = ?", slug).First(&node).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Node not found"})
+		lookupError(c, err, http.StatusNotFound, "Node not found")
 		return
 	}
 
-	// Pagination
-	page := 1
-	if p := c.Query("page"); p != "" {
-		// Parse page (simplified)
-		page = 1
-	}
-	limit := 20
-	if l := c.Query("limit"); l != "" {
-		// Parse limit (simplified)
-		limit = 20
+	page, pageErr := queryInt(c, "page", 1, maxPage)
+	limit, limitErr := queryInt(c, "limit", defaultPageSize, maxPageSize)
+	if err := errors.Join(pageErr, limitErr); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
 	var posts []models.Post
 	if err := h.DB.Where("node_id = ?", node.ID).
+		Preload("Node").
 		Preload("Author").
-		Order("created_at DESC").
+		Preload("Tags").
+		Order("created_at DESC, id").
 		Limit(limit).
 		Offset((page - 1) * limit).
 		Find(&posts).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch posts"})
+		serverError(c, err, "Failed to fetch posts")
 		return
 	}
 
 	response := make([]PostResponse, len(posts))
 	for i, post := range posts {
-		response[i] = PostResponse{
-			ID:        post.ID,
-			NodeID:    post.NodeID,
-			AuthorID:  post.AuthorID,
-			Title:     post.Title,
-			Body:      post.Body,
-			URL:       post.URL,
-			VoteCount: post.VoteCount,
-			Author:    newAuthorResponse(post.Author),
-			CreatedAt: post.CreatedAt,
-			UpdatedAt: post.UpdatedAt,
-		}
+		response[i] = newPostResponse(post)
 	}
 
 	c.JSON(http.StatusOK, response)
 }
 
-// GetPost returns a single post with its comments
-func (h *PostHandler) GetPost(c *gin.Context) {
-	postID := c.Param("id")
+// queryInt reads a query parameter from 1 to max.
+func queryInt(c *gin.Context, name string, defaultVal, max int) (int, error) {
+	raw := c.Query(name)
+	if raw == "" {
+		return defaultVal, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > max {
+		return 0, fmt.Errorf("%s must be a number from 1 to %d", name, max)
+	}
+	return n, nil
+}
 
+// findPost loads the post in the URL, or answers the request and returns false.
+// An ID that isn't a UUID is an error to Postgres, not a missing row.
+func findPost(c *gin.Context, db *gorm.DB) (models.Post, bool) {
 	var post models.Post
-	if err := h.DB.Where("id = ?", postID).
-		Preload("Author").
-		Preload("Comments.Author").
-		First(&post).Error; err != nil {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Post not found"})
+		return post, false
+	}
+	if err := db.First(&post, id).Error; err != nil {
+		lookupError(c, err, http.StatusNotFound, "Post not found")
+		return post, false
+	}
+	return post, true
+}
+
+// GetPost returns a single post
+func (h *PostHandler) GetPost(c *gin.Context) {
+	post, ok := findPost(c, h.DB.Preload("Node").Preload("Author").Preload("Tags"))
+	if !ok {
 		return
 	}
-
-	c.JSON(http.StatusOK, PostResponse{
-		ID:        post.ID,
-		NodeID:    post.NodeID,
-		AuthorID:  post.AuthorID,
-		Title:     post.Title,
-		Body:      post.Body,
-		URL:       post.URL,
-		VoteCount: post.VoteCount,
-		Author:    newAuthorResponse(post.Author),
-		CreatedAt: post.CreatedAt,
-		UpdatedAt: post.UpdatedAt,
-	})
+	c.JSON(http.StatusOK, newPostResponse(post))
 }
 
 // DeletePost deletes a post (author or admin only)
 func (h *PostHandler) DeletePost(c *gin.Context) {
-	postID := c.Param("id")
 	userID, _ := c.Get("user_id")
-
-	var post models.Post
-	if err := h.DB.Where("id = ?", postID).First(&post).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Post not found"})
+	post, ok := findPost(c, h.DB)
+	if !ok {
 		return
 	}
 
@@ -205,20 +232,53 @@ func (h *PostHandler) DeletePost(c *gin.Context) {
 		return
 	}
 
-	if err := h.DB.Delete(&post).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete post"})
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockPost(tx, post.ID); err != nil {
+			return err
+		}
+		return deletePosts(tx, []uuid.UUID{post.ID})
+	})
+	if err != nil {
+		lookupError(c, err, http.StatusNotFound, "Post not found")
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Post deleted"})
 }
 
-// VotePost handles voting on a post
+// deletePosts deletes posts and what belongs to them. ids is a list of post IDs
+// or a query for them.
+func deletePosts(tx *gorm.DB, ids any) error {
+	comments := tx.Model(&models.Comment{}).Select("id").Where("post_id IN (?)", ids)
+	for _, step := range []struct {
+		row       any
+		condition string
+		arg       any
+	}{
+		{&models.Vote{}, "comment_id IN (?)", comments},
+		{&models.Vote{}, "post_id IN (?)", ids},
+		{&models.Comment{}, "post_id IN (?)", ids},
+		{&models.PostTag{}, "post_id IN (?)", ids},
+		{&models.Post{}, "id IN (?)", ids},
+	} {
+		if err := tx.Where(step.condition, step.arg).Delete(step.row).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lockPost makes other transactions that lock the post wait for this one.
+// SQLite ignores the lock: it runs one transaction at a time anyway.
+func lockPost(tx *gorm.DB, id uuid.UUID) error {
+	return tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&models.Post{}, id).Error
+}
+
+// VotePost records a vote. Repeating a vote removes it.
 func (h *PostHandler) VotePost(c *gin.Context) {
-	postIDStr := c.Param("id")
-	postID, err := uuid.Parse(postIDStr)
+	postID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid post ID"})
+		c.JSON(http.StatusNotFound, gin.H{"error": "Post not found"})
 		return
 	}
 	userID, exists := c.Get("user_id")
@@ -227,47 +287,57 @@ func (h *PostHandler) VotePost(c *gin.Context) {
 		return
 	}
 	var req VoteRequest
-
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Check if post exists
-	var post models.Post
-	if err := h.DB.First(&post, postID).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Post not found"})
-		return
-	}
-
-	// Check if user already voted on this post
-	var existingVote models.Vote
-	if err := h.DB.Where("user_id = ? AND post_id = ?", userID, postID).First(&existingVote).Error; err == nil {
-		// Toggle or update vote
-		if existingVote.VoteType == req.Vote {
-			// Remove vote
-			h.DB.Delete(&existingVote)
-			h.recalculateVoteCount(postID)
-			c.JSON(http.StatusOK, gin.H{"message": "Vote removed"})
-			return
+	message := ""
+	var voteCount int
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		// The lock also makes the votes counted below complete
+		if err := lockPost(tx, postID); err != nil {
+			return err
 		}
-		// Update vote
-		existingVote.VoteType = req.Vote
-		h.DB.Save(&existingVote)
-		h.recalculateVoteCount(postID)
-		c.JSON(http.StatusOK, gin.H{"message": "Vote updated"})
+
+		var vote models.Vote
+		err := tx.Where("user_id = ? AND post_id = ?", userID, postID).First(&vote).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			message = "Vote recorded"
+			err = tx.Create(&models.Vote{UserID: userID.(uuid.UUID), PostID: &postID, VoteType: req.Vote}).Error
+		case err != nil:
+		case vote.VoteType == req.Vote:
+			message = "Vote removed"
+			err = tx.Delete(&vote).Error
+		default:
+			message = "Vote updated"
+			err = tx.Model(&vote).Update("vote_type", req.Vote).Error
+		}
+		if err != nil {
+			return err
+		}
+		voteCount, err = recountVotes(tx, postID)
+		return err
+	})
+	if err != nil {
+		lookupError(c, err, http.StatusNotFound, "Post not found")
 		return
 	}
+	c.JSON(http.StatusOK, gin.H{"message": message, "vote_count": voteCount})
+}
 
-	// Create new vote
-	vote := models.Vote{
-		UserID:   userID.(uuid.UUID),
-		PostID:   &postID,
-		VoteType: req.Vote,
+func recountVotes(tx *gorm.DB, postID uuid.UUID) (int, error) {
+	var up, down int64
+	if err := tx.Model(&models.Vote{}).Where("post_id = ? AND vote_type = ?", postID, models.VoteUp).Count(&up).Error; err != nil {
+		return 0, err
 	}
-	h.DB.Create(&vote)
-	h.recalculateVoteCount(postID)
-	c.JSON(http.StatusOK, gin.H{"message": "Vote recorded"})
+	if err := tx.Model(&models.Vote{}).Where("post_id = ? AND vote_type = ?", postID, models.VoteDown).Count(&down).Error; err != nil {
+		return 0, err
+	}
+	count := int(up - down)
+	// Not Update, which would mark the post as edited
+	return count, tx.Model(&models.Post{}).Where("id = ?", postID).UpdateColumn("vote_count", count).Error
 }
 
 // isWebURL rejects links such as javascript: that would run in the reader's page.
@@ -276,25 +346,46 @@ func isWebURL(raw string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
-func (h *PostHandler) addTagsToPost(c *gin.Context, postID uuid.UUID, tags []string) {
-	for _, tagName := range tags {
-		var tag models.Tag
-		result := h.DB.Where("name = ?", tagName).First(&tag)
-		if result.Error != nil {
-			// Create tag if it doesn't exist
-			tag = models.Tag{Name: tagName}
-			h.DB.Create(&tag)
+// normalizeTags lower-cases the tags and drops empty and repeated ones.
+func normalizeTags(raw []string) ([]string, error) {
+	var tags []string
+	for _, tag := range raw {
+		tag = strings.ToLower(strings.TrimSpace(tag))
+		if len([]rune(tag)) > maxTagLength {
+			return nil, fmt.Errorf("Tags can have at most %d characters", maxTagLength)
 		}
-		// Add post-tag association
-		h.DB.Model(&models.Post{}).Where("id = ?", postID).Association("Tags").Append(&tag)
+		if tag != "" && !slices.Contains(tags, tag) {
+			tags = append(tags, tag)
+		}
 	}
+	if len(tags) > maxTags {
+		return nil, fmt.Errorf("A post can have at most %d tags", maxTags)
+	}
+	// Posts that create the same tags at once must do it in the same order, or
+	// they can wait for each other
+	slices.Sort(tags)
+	return tags, nil
 }
 
-func (h *PostHandler) recalculateVoteCount(postID uuid.UUID) {
-	var upVotes, downVotes int64
-	h.DB.Model(&models.Vote{}).Where("post_id = ? AND vote_type = 'up'", postID).Count(&upVotes)
-	h.DB.Model(&models.Vote{}).Where("post_id = ? AND vote_type = 'down'", postID).Count(&downVotes)
-	newCount := int(upVotes - downVotes)
-
-	h.DB.Model(&models.Post{}).Where("id = ?", postID).Update("vote_count", newCount)
+// addTags creates the tags that don't exist yet and links them all to the post.
+func addTags(tx *gorm.DB, postID uuid.UUID, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	newTags := make([]models.Tag, len(names))
+	for i, name := range names {
+		newTags[i].Name = name
+	}
+	if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoNothing: true}).Create(&newTags).Error; err != nil {
+		return err
+	}
+	var tags []models.Tag // with the IDs of those that did exist
+	if err := tx.Where("name IN ?", names).Find(&tags).Error; err != nil {
+		return err
+	}
+	links := make([]models.PostTag, len(tags))
+	for i, tag := range tags {
+		links[i] = models.PostTag{PostID: postID, TagID: tag.ID}
+	}
+	return tx.Create(&links).Error
 }

@@ -1,6 +1,5 @@
 import axios from 'axios'
-
-const API_URL = '/api'
+import { authService } from './auth'
 
 // Custom error class for API errors
 export class ApiError extends Error {
@@ -29,6 +28,7 @@ export interface Node {
 export interface Post {
   id: string
   node_id: string
+  node_slug: string
   author_id: string
   title: string
   body: string
@@ -39,6 +39,7 @@ export interface Post {
     username: string
     role: string
   }
+  tags: string[]
   created_at: string
   updated_at: string
 }
@@ -53,13 +54,11 @@ export interface InviteCode {
   created_at: string
 }
 
+export const POSTS_PER_PAGE = 20
+
 class ApiService {
   private getApi() {
-    const token = localStorage.getItem('token')
-    return axios.create({
-      baseURL: API_URL,
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
+    return authService.getApi()
   }
 
   private async request<T>(fn: () => Promise<any>): Promise<T> {
@@ -90,7 +89,7 @@ class ApiService {
   }
 
   // Posts
-  async getPosts(slug: string, page = 1, limit = 20): Promise<Post[]> {
+  async getPosts(slug: string, page = 1, limit = POSTS_PER_PAGE): Promise<Post[]> {
     return this.request<Post[]>(() => this.getApi().get(`/nodes/${slug}/posts?page=${page}&limit=${limit}`))
   }
 
@@ -102,8 +101,9 @@ class ApiService {
     return this.request<Post>(() => this.getApi().post(`/nodes/${slug}/posts`, data))
   }
 
-  async votePost(id: string, vote: 'up' | 'down'): Promise<void> {
-    return this.request<void>(() => this.getApi().post(`/posts/${id}/vote`, { vote }))
+  // Repeating a vote removes it
+  async votePost(id: string, vote: 'up' | 'down'): Promise<{ vote_count: number }> {
+    return this.request<{ vote_count: number }>(() => this.getApi().post(`/posts/${id}/vote`, { vote }))
   }
 
   // Invites

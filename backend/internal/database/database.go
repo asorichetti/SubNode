@@ -15,7 +15,6 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-	_ "modernc.org/sqlite" // the "sqlite" driver, which works without cgo
 )
 
 var defaultModels = []interface{}{
@@ -33,6 +32,18 @@ var defaultModels = []interface{}{
 
 // New creates a new database connection and runs migrations
 func New(cfg *config.Config) (*gorm.DB, error) {
+	db, err := Connect(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := AutoMigrate(db); err != nil {
+		return nil, fmt.Errorf("failed to migrate database: %w", err)
+	}
+	return db, nil
+}
+
+// Connect opens the database without changing it.
+func Connect(cfg *config.Config) (*gorm.DB, error) {
 	var dialector gorm.Dialector
 	var err error
 
@@ -71,10 +82,6 @@ func New(cfg *config.Config) (*gorm.DB, error) {
 		db.NowFunc = func() time.Time { return time.Now().UTC() }
 	}
 
-	if err := AutoMigrate(db); err != nil {
-		return nil, fmt.Errorf("failed to migrate database: %w", err)
-	}
-
 	return db, nil
 }
 
@@ -90,15 +97,90 @@ func sqliteDSN(path string) string {
 
 // AutoMigrate runs all database migrations
 func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(defaultModels...)
+	if db.Dialector.Name() == "sqlite" {
+		// GORM rebuilds SQLite tables with foreign keys switched off, which
+		// isn't possible in a transaction. Only one backend uses the file.
+		return migrate(db)
+	}
+	return exclusively(db, migrate)
+}
+
+func migrate(db *gorm.DB) error {
+	if err := removeDuplicateVotes(db); err != nil {
+		return fmt.Errorf("remove duplicate votes: %w", err)
+	}
+	if err := db.AutoMigrate(defaultModels...); err != nil {
+		return err
+	}
+	for _, column := range []string{"username", "email"} {
+		if err := ignoreCase(db, column); err != nil {
+			return fmt.Errorf("case-insensitive %s: %w", column, err)
+		}
+	}
+	return nil
+}
+
+// ignoreCase makes a users column unique regardless of case, so that nobody can
+// pose as "admin" by registering "Admin". Accounts that already differ only by
+// case keep working, but then there is no index to enforce this.
+func ignoreCase(tx *gorm.DB, column string) error {
+	var clashes int64
+	if err := tx.Raw("SELECT COUNT(*) FROM (SELECT 1 FROM users GROUP BY LOWER(" + column + ") HAVING COUNT(*) > 1) AS clashes").Scan(&clashes).Error; err != nil {
+		return err
+	}
+	if clashes > 0 {
+		log.Printf("WARNING: %d %s values in the users table differ only by case", clashes, column)
+		return nil
+	}
+	return tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_" + column + "_lower ON users (LOWER(" + column + "))").Error
+}
+
+// exclusively runs fn in a transaction, one server at a time. Several backends
+// can start at once on Postgres, and would otherwise create the same tables.
+func exclusively(db *gorm.DB, fn func(tx *gorm.DB) error) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if tx.Dialector.Name() == "postgres" {
+			const lockID = 7825366 // any number that nothing else in this database uses
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", lockID).Error; err != nil {
+				return err
+			}
+		}
+		return fn(tx)
+	})
+}
+
+// removeDuplicateVotes keeps each user's latest vote on a post. Votes had no
+// unique index at first, and it can't be created while there are duplicates.
+func removeDuplicateVotes(db *gorm.DB) error {
+	m := db.Migrator()
+	if !m.HasTable(&models.Vote{}) || m.HasIndex(&models.Vote{}, "idx_votes_post_user") {
+		return nil
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`DELETE FROM votes WHERE id IN (
+			SELECT id FROM (
+				SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id, post_id, comment_id ORDER BY created_at DESC, id) AS n FROM votes
+			) AS ranked WHERE n > 1)`).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`UPDATE posts SET vote_count =
+			(SELECT COUNT(*) FROM votes WHERE post_id = posts.id AND vote_type = 'up') -
+			(SELECT COUNT(*) FROM votes WHERE post_id = posts.id AND vote_type = 'down')`).Error
+	})
 }
 
 // Seed creates the default admin user if none exist.
 // The admin credentials must be provided explicitly; the server refuses to
 // start in release mode with the development defaults (see main.go).
 func Seed(db *gorm.DB, adminUsername, adminPassword string) error {
+	return exclusively(db, func(tx *gorm.DB) error { return seed(tx, adminUsername, adminPassword) })
+}
+
+func seed(db *gorm.DB, adminUsername, adminPassword string) error {
 	var count int64
-	db.Model(&models.User{}).Count(&count)
+	if err := db.Model(&models.User{}).Count(&count).Error; err != nil {
+		return fmt.Errorf("failed to count users: %w", err)
+	}
 	if count > 0 {
 		return nil
 	}
@@ -142,6 +224,31 @@ func Seed(db *gorm.DB, adminUsername, adminPassword string) error {
 	}
 
 	return db.Create(&welcomePost).Error
+}
+
+// ReplaceDefaultPassword gives admins that still have the development password
+// "admin" a new one, and returns how many it changed. A database first used in
+// debug mode has such an admin, and Seed leaves existing users alone.
+func ReplaceDefaultPassword(db *gorm.DB, newPassword string) (int, error) {
+	var admins []models.User
+	if err := db.Where("role = ?", models.RoleAdmin).Find(&admins).Error; err != nil {
+		return 0, err
+	}
+	changed := 0
+	for _, admin := range admins {
+		if bcrypt.CompareHashAndPassword([]byte(admin.Password), []byte("admin")) != nil {
+			continue
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+		if err != nil {
+			return changed, err
+		}
+		if err := db.Model(&admin).Update("password", string(hash)).Error; err != nil {
+			return changed, err
+		}
+		changed++
+	}
+	return changed, nil
 }
 
 // UUID generates a new UUID (for use in seed data)

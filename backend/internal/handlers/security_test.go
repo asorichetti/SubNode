@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -75,9 +76,7 @@ func TestRegisterConcurrentInviteUse(t *testing.T) {
 func TestRegisterFailureKeepsInvite(t *testing.T) {
 	db := setupTestDB(t)
 	createInviteCode(t, db)
-	if err := db.Exec(`CREATE TRIGGER no_users BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'no'); END`).Error; err != nil {
-		t.Fatal(err)
-	}
+	failWrites(t, db, "users")
 	r := createRouter(db, NewAuthHandler(db, "test-secret", time.Hour))
 
 	w := send(r, http.MethodPost, "/api/auth/register", `{"username":"newuser","email":"n@example.com","password":"password123","code":"test-invite-code"}`)
@@ -88,6 +87,18 @@ func TestRegisterFailureKeepsInvite(t *testing.T) {
 	db.Raw("SELECT uses FROM invite_codes").Scan(&uses)
 	if uses != 0 {
 		t.Errorf("uses = %d, want 0", uses)
+	}
+}
+
+// failWrites makes inserts into a table fail from now on.
+func failWrites(t *testing.T, db *gorm.DB, table string) {
+	t.Helper()
+	if err := db.Callback().Create().Before("gorm:create").Register("fail_"+table, func(tx *gorm.DB) {
+		if tx.Statement.Table == table {
+			tx.AddError(errors.New("test failure"))
+		}
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

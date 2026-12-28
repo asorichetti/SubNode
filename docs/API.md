@@ -24,6 +24,9 @@ Content-Type: application/json
 }
 ```
 
+The username has 3 to 50 letters a-z, digits, `_` or `-`; the password has 8 to 72
+bytes. Usernames and emails are unique regardless of case.
+
 Response:
 ```json
 {
@@ -80,6 +83,15 @@ Response:
 }
 ```
 
+#### Logout
+```http
+POST /api/auth/logout
+Authorization: Bearer <token>
+```
+
+This only answers the request. The token stays valid until it expires, so clients
+must delete it.
+
 ### Nodes
 
 #### List Nodes
@@ -135,6 +147,17 @@ Content-Type: application/json
 }
 ```
 
+The slug is made from the letters a-z and digits in the name, which needs at least
+one of them.
+
+#### Delete Node (Admin or host)
+```http
+DELETE /api/nodes/:slug
+Authorization: Bearer <token>
+```
+
+This deletes everything in the node too: posts, comments and votes.
+
 ### Posts
 
 #### List Posts
@@ -142,12 +165,15 @@ Content-Type: application/json
 GET /api/nodes/:slug/posts?page=1&limit=20
 ```
 
+Newest first. `limit` is at most 100; both are optional.
+
 Response:
 ```json
 [
   {
     "id": "string",
     "node_id": "string",
+    "node_slug": "string",
     "author_id": "string",
     "title": "string",
     "body": "string",
@@ -158,6 +184,7 @@ Response:
       "username": "string",
       "role": "string"
     },
+    "tags": ["string"],
     "created_at": "string",
     "updated_at": "string"
   }
@@ -183,6 +210,15 @@ Content-Type: application/json
 }
 ```
 
+Only `title` is required. A post has at most 10 tags of 50 characters, which are
+saved in lower case.
+
+#### Delete Post (Admin or author)
+```http
+DELETE /api/posts/:id
+Authorization: Bearer <token>
+```
+
 #### Vote Post
 ```http
 POST /api/posts/:id/vote
@@ -191,6 +227,14 @@ Content-Type: application/json
 
 {
   "vote": "up|down"
+}
+```
+
+Repeating a vote removes it. Response:
+```json
+{
+  "message": "string",
+  "vote_count": 0
 }
 ```
 
@@ -267,4 +311,6 @@ Common status codes:
 - 401: Unauthorized
 - 403: Forbidden
 - 404: Not Found
+- 409: Conflict (the name is taken)
+- 429: Too Many Requests
 - 500: Internal Server Error

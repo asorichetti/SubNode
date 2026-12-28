@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestLoad_Defaults(t *testing.T) {
@@ -179,8 +181,48 @@ func TestGetDSN_Postgres(t *testing.T) {
 	}
 
 	dsn := cfg.GetDSN()
-	expected := "host=localhost port=5432 user=user password=pass dbname=db sslmode=disable"
+	expected := "host='localhost' port='5432' user='user' password='pass' dbname='db' sslmode='disable'"
 	if dsn != expected {
 		t.Errorf("Expected DSN %s, got %s", expected, dsn)
+	}
+}
+
+func TestGetDSN_SpecialPasswords(t *testing.T) {
+	for _, password := range []string{"", "a b", `it's`, `back\slash\`, "x sslmode=disable"} {
+		db := DatabaseConfig{Driver: "postgres", Host: "localhost", Port: "5432", User: "user", Password: password, Name: "db", SSLMode: "disable"}
+		parsed, err := pgconn.ParseConfig(db.GetDSN())
+		if err != nil {
+			t.Errorf("%q: %v", password, err)
+			continue
+		}
+		if parsed.Password != password || parsed.Database != "db" {
+			t.Errorf("%q: got password %q and database %q", password, parsed.Password, parsed.Database)
+		}
+	}
+}
+
+func TestLoad_InvalidValues(t *testing.T) {
+	os.Clearenv()
+	t.Setenv("SERVER_MODE", "debug")
+	if err := Load().Validate(); err != nil {
+		t.Fatalf("defaults in debug mode: %v", err)
+	}
+	for key, value := range map[string]string{
+		"SERVER_MODE":         "",
+		"RATE_LIMIT_ENABLED":  "yes",
+		"RATE_LIMIT_REQUESTS": "0",
+		"RATE_LIMIT_WINDOW":   "15m",
+		"JWT_EXPIRY":          "-1",
+	} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if err := Load().Validate(); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("%s=%q: got %v, want an error that names it", key, value, err)
+			}
+		})
+	}
+	t.Setenv("RATE_LIMIT_ENABLED", "True")
+	if !Load().RateLimit.Enabled {
+		t.Error("RATE_LIMIT_ENABLED=True disabled the rate limit")
 	}
 }

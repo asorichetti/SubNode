@@ -20,14 +20,13 @@ func RunA11y(page playwright.Page, recorder *Recorder) {
 	// Wait for page to be fully loaded
 	page.WaitForTimeout(1000)
 
-
 	// Run all a11y checks in one evaluation
 	checks, err := page.Evaluate(`() => {
 		const checks = [];
 		
-		// At least one h1 (warn only - pages may have 0 during loading)
+		// Not more than one h1. There can be none while a page is loading.
 		const h1s = document.querySelectorAll("h1");
-		checks.push({name: "singleH1", pass: true}); // Warn only, don't fail
+		checks.push({name: "singleH1", pass: h1s.length <= 1});
 		
 		// Heading levels don't skip (allow starting with any level)
 		const headings = document.querySelectorAll("h1, h2, h3, h4, h5, h6");

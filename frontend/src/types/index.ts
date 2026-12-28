@@ -23,12 +23,14 @@ export interface Node {
 export interface Post {
   id: string
   node_id: string
+  node_slug: string
   author_id: string
   title: string
   body: string
   url?: string
   vote_count: number
   author: Author
+  tags: string[]
   created_at: string
   updated_at: string
 }
