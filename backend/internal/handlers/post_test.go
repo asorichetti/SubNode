@@ -148,6 +148,18 @@ func TestPostTags(t *testing.T) {
 	}
 }
 
+func TestPostTitle(t *testing.T) {
+	db := setupTestDB(t)
+	userID, _ := seedPost(t, db)
+	r := contentRouter(db, userID)
+	if w := send(r, http.MethodPost, "/nodes/node/posts", `{"title":" \t "}`); w.Code != http.StatusBadRequest {
+		t.Errorf("blank: got %d, want 400", w.Code)
+	}
+	if w := send(r, http.MethodPost, "/nodes/node/posts", `{"title":" a b "}`); !strings.Contains(w.Body.String(), `"title":"a b"`) {
+		t.Errorf("got %s, want the title without spaces around it", w.Body)
+	}
+}
+
 func TestListPostsPages(t *testing.T) {
 	db := setupTestDB(t)
 	userID, first := seedPost(t, db)

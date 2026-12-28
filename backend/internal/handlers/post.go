@@ -100,6 +100,12 @@ func (h *PostHandler) CreatePost(c *gin.Context) {
 		return
 	}
 
+	req.Title = strings.TrimSpace(req.Title)
+	if req.Title == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Title must not be blank"})
+		return
+	}
+
 	// An empty link is the same as none
 	if req.URL != nil && *req.URL == "" {
 		req.URL = nil

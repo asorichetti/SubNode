@@ -30,6 +30,17 @@ PostgreSQL only reads `POSTGRES_PASSWORD` when it creates its volume. If yours i
 from before this variable was required, its password is `subnode`: set that, or
 change the password in the database first (`ALTER USER subnode PASSWORD '...'`).
 
+### TLS
+
+The production setup serves plain HTTP on port 80. For TLS, put your own proxy in
+front of it:
+
+1. Set the proxy's address in `nginx-edge.conf`, as described there. Otherwise all
+   clients share one rate limit.
+2. Make sure that clients can't get around the proxy. If it runs on the same host,
+   change the frontend's port to `"127.0.0.1:8081:80"`. The proxy's address is then
+   the gateway of the Compose network (`docker network inspect compose_default`).
+
 ## Environment Variables
 
 | Variable | Description | Default |

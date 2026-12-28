@@ -26,18 +26,32 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     authService.onExpired = () => setUser(null)
-    const token = authService.getToken()
-    if (!token) {
-      setIsLoading(false)
-      return
+
+    const restore = () => {
+      setUser(null)
+      const token = authService.getToken()
+      if (!token) {
+        setIsLoading(false)
+        return
+      }
+      setIsLoading(true)
+      authService.getCurrentUser()
+        // Not if the user signed in meanwhile
+        .then(user => { if (authService.getToken() === token) setUser(user) })
+        // Nothing to do: if the server rejected the token, onExpired has removed it,
+        // and otherwise the session is still good once the server answers again
+        .catch(() => {})
+        .finally(() => { if (authService.getToken() === token) setIsLoading(false) })
     }
-    authService.getCurrentUser()
-      // Not if the user signed in meanwhile
-      .then(user => { if (authService.getToken() === token) setUser(user) })
-      // Nothing to do: if the server rejected the token, onExpired has removed it,
-      // and otherwise the session is still good once the server answers again
-      .catch(() => {})
-      .finally(() => setIsLoading(false))
+    restore()
+
+    // Another tab signed in or out. This one uses the same token, so it must not
+    // keep showing the previous user. The key is null if everything was cleared.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'token' || e.key === null) restore()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [])
 
   const login = async (username: string, password: string) => {

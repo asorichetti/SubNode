@@ -120,6 +120,10 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("SERVER_MODE must be debug, release or test, not %q", c.Server.Mode)
 	}
+	if c.Database.Driver == "sqlite" && c.Database.SQLitePath == "" {
+		// SQLite would use a temporary file and lose everything on exit
+		return errors.New("DB_SQLITE_PATH must not be empty")
+	}
 	if c.Server.Mode == "release" && len(c.Auth.JWTSecret) < minJWTSecretLength {
 		return fmt.Errorf("JWT_SECRET must be at least %d characters in release mode; generate one with: openssl rand -base64 48", minJWTSecretLength)
 	}

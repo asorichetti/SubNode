@@ -209,6 +209,7 @@ func TestLoad_InvalidValues(t *testing.T) {
 	}
 	for key, value := range map[string]string{
 		"SERVER_MODE":         "",
+		"DB_SQLITE_PATH":      "",
 		"RATE_LIMIT_ENABLED":  "yes",
 		"RATE_LIMIT_REQUESTS": "0",
 		"RATE_LIMIT_WINDOW":   "15m",

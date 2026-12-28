@@ -66,6 +66,13 @@ func (c *Context) path(want string) error {
 func (c *Context) login() error {
 	return steps(
 		func() error { return c.Goto("/login") },
+		c.submitLogin,
+	)
+}
+
+// submitLogin signs in on the login page that is already open.
+func (c *Context) submitLogin() error {
+	return steps(
 		func() error { return c.fill("auth-username", cmp.Or(os.Getenv("SUBNODE_ADMIN_USERNAME"), "admin")) },
 		func() error { return c.fill("auth-password", cmp.Or(os.Getenv("SUBNODE_ADMIN_PASSWORD"), "admin")) },
 		func() error { return c.click(testID("auth-submit")) },

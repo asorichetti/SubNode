@@ -1,6 +1,7 @@
 package database_test
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -48,8 +49,8 @@ func TestMigrateDuplicateVotes(t *testing.T) {
 func TestMigrateUsernameCase(t *testing.T) {
 	db := dbtest.Open(t)
 	db.Exec("DROP INDEX idx_users_username_lower")
-	for _, name := range []string{"host", "Host"} {
-		if err := db.Create(&models.User{Username: name, Email: name + "1@example.com", Password: "x"}).Error; err != nil && name == "host" {
+	for i, name := range []string{"host", "Host"} {
+		if err := db.Create(&models.User{Username: name, Email: fmt.Sprint(i, "@example.com"), Password: "x"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

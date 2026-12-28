@@ -5,8 +5,8 @@ A browser-automation CLI that proves UI changes actually work. Generates evidenc
 ## Installation
 
 ```bash
-# Install Playwright browsers
-npx playwright install chromium
+# Install the Playwright driver and browser
+go run github.com/mxschmitt/playwright-go/cmd/playwright@v0.6201.1 install chromium
 
 # Build
 go build -o ui-cli .

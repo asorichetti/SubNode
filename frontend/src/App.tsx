@@ -16,8 +16,9 @@ import ErrorBoundary from './components/ErrorBoundary'
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth()
+  const { pathname } = useLocation()
   if (isLoading) return null // a reload hasn't restored the session yet
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />
+  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace state={{ from: pathname }} />
 }
 
 const AppRoutes: React.FC = () => {

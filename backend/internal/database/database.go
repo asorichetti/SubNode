@@ -51,7 +51,7 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 	case "postgres":
 		dialector = postgres.Open(cfg.Database.GetDSN())
 	case "sqlite":
-		dialector = sqlite.Dialector{DriverName: "sqlite", DSN: sqliteDSN(cfg.Database.SQLitePath)}
+		dialector = sqliteDialector{sqlite.Dialector{DriverName: "sqlite", DSN: sqliteDSN(cfg.Database.SQLitePath)}}
 	default:
 		return nil, fmt.Errorf("unsupported database driver: %s", cfg.Database.Driver)
 	}

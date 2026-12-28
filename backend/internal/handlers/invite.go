@@ -62,7 +62,7 @@ func (h *InviteHandler) CreateInvite(c *gin.Context) {
 	}
 
 	if err := h.DB.Create(&invite).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create invite"})
+		serverError(c, err, "Failed to create invite")
 		return
 	}
 
@@ -85,7 +85,7 @@ func (h *InviteHandler) ListInvites(c *gin.Context) {
 	if err := h.DB.Where("host_id = ? AND deleted_at IS NULL", hostID).
 		Order("created_at DESC").
 		Find(&invites).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch invites"})
+		serverError(c, err, "Failed to fetch invites")
 		return
 	}
 
@@ -121,7 +121,7 @@ func (h *InviteHandler) RevokeInvite(c *gin.Context) {
 	}
 
 	if err := h.DB.Model(&invite).Update("deleted_at", time.Now()).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to revoke invite"})
+		serverError(c, err, "Failed to revoke invite")
 		return
 	}
 

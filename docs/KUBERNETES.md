@@ -78,6 +78,9 @@ kubectl get services -n subnode
 minikube service frontend -n subnode
 ```
 
+The NodePort (30080) only answers on nodes that run a frontend pod. That way the
+backend sees the clients' own IPs.
+
 ## Production Deployment
 
 First follow the Quick Start up to and including step 4, with your own images.

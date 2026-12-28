@@ -2,6 +2,10 @@ import React, { useEffect, useState } from 'react'
 import { apiService, InviteCode } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
+import LoadError from '../components/LoadError'
+
+const isExpired = (invite: InviteCode) =>
+  !!invite.expires_at && new Date(invite.expires_at) <= new Date()
 
 const Dashboard: React.FC = () => {
   const { user } = useAuth()
@@ -9,6 +13,7 @@ const Dashboard: React.FC = () => {
   const { addToast } = useToast()
   const [invites, setInvites] = useState<InviteCode[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [showCreateInvite, setShowCreateInvite] = useState(false)
   const [maxUses, setMaxUses] = useState(1)
   const [role, setRole] = useState<'member' | 'moderator'>('member')
@@ -17,7 +22,7 @@ const Dashboard: React.FC = () => {
     if (!isAdmin) return
     apiService.getInvites()
       .then(setInvites)
-      .catch((err) => addToast(err.message || 'Failed to load invites', 'error'))
+      .catch((err) => setError(err.message || 'Failed to load invites'))
       .finally(() => setLoading(false))
   }, [isAdmin])
 
@@ -65,7 +70,9 @@ const Dashboard: React.FC = () => {
         </p>
       </div>
 
-      {isAdmin && <>
+      {isAdmin && error && <LoadError message={error} />}
+
+      {isAdmin && !error && <>
       {/* Invite Codes Section */}
       <div className="bg-[#1a1f2b] rounded-lg p-6 border border-[#373e4a]">
         <div className="flex items-center justify-between mb-4">
@@ -134,7 +141,7 @@ const Dashboard: React.FC = () => {
                     {invite.code}
                   </code>
                   <div className="text-sm text-[#8b929a] mt-1">
-                    Uses: {invite.uses}/{invite.max_uses} • {invite.role}
+                    Uses: {invite.uses}/{invite.max_uses} • {invite.role}{isExpired(invite) && ' • expired'}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -166,7 +173,7 @@ const Dashboard: React.FC = () => {
         <div className="bg-[#1a1f2b] rounded-lg p-6 border border-[#373e4a]">
           <h3 className="text-[#8b929a] text-sm mb-2">Active Invites</h3>
           <p className="text-3xl font-bold">
-            {invites.filter(i => i.uses < i.max_uses).length}
+            {invites.filter(i => i.uses < i.max_uses && !isExpired(i)).length}
           </p>
         </div>
         <div className="bg-[#1a1f2b] rounded-lg p-6 border border-[#373e4a]">

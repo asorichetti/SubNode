@@ -3,6 +3,7 @@ package journeys
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 )
 
@@ -57,6 +58,35 @@ func init() {
 				func() error { return ctx.click(testID("post-back-to-node")) },
 				func() error { return ctx.path("/node/welcome") },
 				func() error { return ctx.visible(testID("node-posts-list") + " :text-is('" + title + "')") },
+			)
+		},
+	})
+
+	Register(Journey{
+		Name:         "post-draft-survives-expiry",
+		Suite:        "posts",
+		Desc:         "A post being written is still there after the session expired",
+		ExpectStatus: []int{http.StatusUnauthorized},
+		Run: func(ctx *Context) error {
+			title := ctx.Page.Locator(testID("new-post-title"))
+			return steps(
+				ctx.login,
+				func() error { return ctx.Goto("/node/welcome/new-post") },
+				func() error { return ctx.fill("new-post-title", "My draft") },
+				func() error {
+					_, err := ctx.Page.Evaluate(`() => localStorage.setItem("token", "expired")`)
+					return err
+				},
+				func() error { return ctx.click(testID("new-post-submit")) },
+				func() error { return ctx.path("/login") },
+				ctx.submitLogin,
+				func() error { return ctx.path("/node/welcome/new-post") },
+				func() error {
+					if value, err := title.InputValue(); err != nil || value != "My draft" {
+						return errors.Join(err, fmt.Errorf("the title is %q, want the draft", value))
+					}
+					return nil
+				},
 			)
 		},
 	})

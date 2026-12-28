@@ -1,11 +1,15 @@
 package database
 
 import (
+	"context"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/asorichetti/subnode/backend/internal/config"
 	"github.com/asorichetti/subnode/backend/internal/models"
@@ -66,5 +70,65 @@ func TestSQLiteSettings(t *testing.T) {
 	orphan := models.Post{NodeID: uuid.New(), AuthorID: uuid.New(), Title: "x"}
 	if err := db.Create(&orphan).Error; err == nil {
 		t.Error("created a post without a node or author")
+	}
+}
+
+// sqlRecorder is a logger that keeps the statements.
+type sqlRecorder struct {
+	logger.Interface
+	statements []string
+}
+
+func (r *sqlRecorder) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
+	sql, _ := fc()
+	r.statements = append(r.statements, sql)
+}
+
+// GORM alters SQLite columns by copying the table, so a start must not find
+// differences where there are none.
+func TestSQLiteRestartChangesNothing(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "test.db"))
+	if err := Seed(db, "admin", "password"); err != nil { // some columns only look different with rows
+		t.Fatal(err)
+	}
+	recorder := &sqlRecorder{Interface: logger.Discard}
+	if err := AutoMigrate(db.Session(&gorm.Session{Logger: recorder})); err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.statements) == 0 {
+		t.Error("recorded no statements")
+	}
+	for _, sql := range recorder.statements {
+		verb, _, _ := strings.Cut(strings.ToUpper(strings.TrimSpace(sql)), " ")
+		if verb != "SELECT" && verb != "PRAGMA" && !strings.Contains(sql, "INDEX IF NOT EXISTS") {
+			t.Errorf("ran %s", sql)
+		}
+	}
+}
+
+// Real changes must still be made.
+func TestSQLiteAltersColumns(t *testing.T) {
+	db := open(t, filepath.Join(t.TempDir(), "test.db"))
+	for _, sql := range []string{
+		"CREATE TABLE `things` (`id` integer PRIMARY KEY,`name` text)",
+		"INSERT INTO things VALUES (1, 'kept')",
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	type Thing struct {
+		ID   int
+		Name string `gorm:"not null;size:50"`
+	}
+	if err := db.AutoMigrate(&Thing{}); err != nil {
+		t.Fatal(err)
+	}
+	var things []Thing
+	if err := db.Find(&things).Error; err != nil || len(things) != 1 || things[0].Name != "kept" {
+		t.Errorf("got %v (%v), want the row that was there", things, err)
+	}
+	if err := db.Exec("INSERT INTO things (id) VALUES (2)").Error; err == nil {
+		t.Error("the column still accepts null")
 	}
 }
