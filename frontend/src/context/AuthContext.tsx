@@ -27,7 +27,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   useEffect(() => {
     authService.onExpired = () => setUser(null)
 
+    let latest = 0 // only the latest restore may end the loading state
     const restore = () => {
+      const id = ++latest
       setUser(null)
       const token = authService.getToken()
       if (!token) {
@@ -41,7 +43,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         // Nothing to do: if the server rejected the token, onExpired has removed it,
         // and otherwise the session is still good once the server answers again
         .catch(() => {})
-        .finally(() => { if (authService.getToken() === token) setIsLoading(false) })
+        .finally(() => { if (id === latest) setIsLoading(false) })
     }
     restore()
 

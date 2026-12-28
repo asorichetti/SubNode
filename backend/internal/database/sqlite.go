@@ -33,6 +33,12 @@ type sqliteColumn struct {
 // limit it.
 func (c sqliteColumn) Length() (int64, bool) { return 0, false }
 
-// Unique agrees with the model: the driver also reports true for each column of
-// a unique index over several.
-func (c sqliteColumn) Unique() (bool, bool) { return c.field.Unique, true }
+// Unique is only compared for columns that should be unique: the driver also
+// reports true for each column of a unique index over several. So GORM doesn't
+// notice when a model's column stops being unique.
+func (c sqliteColumn) Unique() (bool, bool) {
+	if !c.field.Unique {
+		return false, true
+	}
+	return c.columnType.Unique()
+}

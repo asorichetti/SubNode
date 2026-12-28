@@ -110,8 +110,8 @@ func TestSQLiteRestartChangesNothing(t *testing.T) {
 func TestSQLiteAltersColumns(t *testing.T) {
 	db := open(t, filepath.Join(t.TempDir(), "test.db"))
 	for _, sql := range []string{
-		"CREATE TABLE `things` (`id` integer PRIMARY KEY,`name` text)",
-		"INSERT INTO things VALUES (1, 'kept')",
+		"CREATE TABLE `things` (`id` integer PRIMARY KEY,`name` text,`code` text)",
+		"INSERT INTO things VALUES (1, 'kept', 'a')",
 	} {
 		if err := db.Exec(sql).Error; err != nil {
 			t.Fatal(err)
@@ -120,6 +120,7 @@ func TestSQLiteAltersColumns(t *testing.T) {
 	type Thing struct {
 		ID   int
 		Name string `gorm:"not null;size:50"`
+		Code string `gorm:"unique"`
 	}
 	if err := db.AutoMigrate(&Thing{}); err != nil {
 		t.Fatal(err)
@@ -130,5 +131,8 @@ func TestSQLiteAltersColumns(t *testing.T) {
 	}
 	if err := db.Exec("INSERT INTO things (id) VALUES (2)").Error; err == nil {
 		t.Error("the column still accepts null")
+	}
+	if err := db.Exec("INSERT INTO things (id, name, code) VALUES (3, 'x', 'a')").Error; err == nil {
+		t.Error("the column still accepts duplicates")
 	}
 }

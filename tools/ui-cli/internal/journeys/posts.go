@@ -63,6 +63,27 @@ func init() {
 	})
 
 	Register(Journey{
+		Name:         "auth-expired-session",
+		Suite:        "auth",
+		Desc:         "Opening a protected page with an expired session leads to the login",
+		ExpectStatus: []int{http.StatusUnauthorized},
+		Run: func(ctx *Context) error {
+			return steps(
+				func() error { return ctx.Goto("/") },
+				func() error {
+					_, err := ctx.Page.Evaluate(`() => localStorage.setItem("token", "expired")`)
+					return err
+				},
+				func() error { return ctx.Goto("/dashboard") },
+				func() error { return ctx.path("/login") },
+				ctx.submitLogin,
+				func() error { return ctx.path("/dashboard") },
+				func() error { return ctx.visible("h1") },
+			)
+		},
+	})
+
+	Register(Journey{
 		Name:         "post-draft-survives-expiry",
 		Suite:        "posts",
 		Desc:         "A post being written is still there after the session expired",

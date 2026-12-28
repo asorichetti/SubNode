@@ -41,6 +41,13 @@ front of it:
    change the frontend's port to `"127.0.0.1:8081:80"`. The proxy's address is then
    the gateway of the Compose network (`docker network inspect compose_default`).
 
+Apply both with:
+
+```bash
+docker compose -f docker-compose.prod.yaml up -d
+docker compose -f docker-compose.prod.yaml restart frontend  # reads nginx-edge.conf again
+```
+
 ## Environment Variables
 
 | Variable | Description | Default |
